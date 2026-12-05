@@ -129,7 +129,7 @@ def ssh_config_findings(text: str) -> tuple:
         if not kw:
             continue
         if kw == "match":
-            if re.search(r"(?i)(?:^|\s|,)!?exec(?:\s|=|$)", val):
+            if re.search(r'(?i)(?:^|\s|,)"?!?exec"?(?:\s|=|$)', val):
                 has_match_exec = True
             host_stack[-1] = "*" if val.lower() == "all" else f"Match {val}"
             continue
@@ -451,8 +451,8 @@ def gpg_finding(kind: str, algo: str, bits: int, curve: str, validity: str = "")
     if algo in ("EdDSA", "ECDH", "ECDSA", "X25519", "X448", "Ed25519", "Ed448"):
         if c in ("nistp384", "nistp521"):
             return Finding("OK", f"{label}: {algo} {curve} (acceptable as an interim)")
-        detail = curve or algo
-        return Finding("CHECK", f"{label}: {algo} {detail} (a curve other than P-384/P-521: on the NSA's "
+        detail = f"{algo} {curve}" if curve else algo
+        return Finding("CHECK", f"{label}: {detail} (a curve other than P-384/P-521: on the NSA's "
                        "flag list)", "gpg")
     return Finding("CHECK", f"{label}: {algo} {bits}", "gpg")
 
@@ -506,7 +506,7 @@ def parse_host_port(spec: str, default_port: int = 443) -> tuple:
         host, port_s = m.group(1), m.group(2)
         if port_s is None:
             return host, default_port
-        if not port_s.isdigit():
+        if not (port_s.isascii() and port_s.isdigit()):
             return "", 0
         port = int(port_s)
         return (host, port) if 1 <= port <= 65535 else ("", 0)
@@ -521,7 +521,7 @@ def parse_host_port(spec: str, default_port: int = 443) -> tuple:
         if s.count(":") != 1:
             return "", 0
         host, port_s = s.rsplit(":", 1)
-        if not port_s.isdigit():
+        if not (port_s.isascii() and port_s.isdigit()):
             return "", 0
         port = int(port_s)
         return (host, port) if 1 <= port <= 65535 else ("", 0)

@@ -205,6 +205,10 @@ class KeyRules(unittest.TestCase):
         self.assertIn("expired", findings[3].text)
         self.assertIn("revoked", findings[4].text)
         self.assertNotIn("  (", findings[3].text)
+        # RFC 9580 standalone curveless Ed25519 does not repeat algorithm name
+        rfc9580_ed = rules.gpg_finding("sec", "Ed25519", 255, "", "u")
+        self.assertEqual(rfc9580_ed.level, "CHECK")
+        self.assertNotIn("Ed25519 Ed25519", rfc9580_ed.text)
 
         # Fallback when gpg-agent is not running: supports single and comma-separated GnuPG 2.5 composite keygrips
         pub_colons = (
@@ -305,7 +309,7 @@ class TlsRules(unittest.TestCase):
         self.assertEqual(rules.parse_host_port("[::1]:8443"), ("::1", 8443))
         self.assertEqual(rules.parse_host_port("::1"), ("::1", 443))
         for bad in ("example.com:99999", "example.com:0", "example.com:abc", "example.com:",
-                    "[::1]:99999", "[::1]:abc", "[foo"):
+                    "example.com:²", "[::1]:99999", "[::1]:abc", "[foo"):
             self.assertEqual(rules.parse_host_port(bad), ("", 0), bad)
         self.assertFalse(rules.is_valid_host("-help"))
         self.assertFalse(rules.is_valid_host("example.com:abc"))
