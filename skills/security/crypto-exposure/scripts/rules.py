@@ -33,10 +33,11 @@ FIX_ORDER = ("ssh-client-kex", "update", "tls-clients", "vpn", "secrets", "sshd"
 SCAN_PATTERNS = (
     ("curve-256", re.compile(
         r"@noble/(?:curves|ed25519)|noble/curves|"
-        r"(?<!mldsa44-)(?<!mldsa65-)(?<!mldsa87-)(?<!\+)"
+        r"(?<!mldsa44-)(?<!mldsa65-)(?<!mldsa87-)(?<!mlkem768-)(?<!mlkem1024-)"
+        r"(?<!ml-kem-768-)(?<!ml-kem-1024-)(?<!\+)"
         r"\b(?:ed25519-dalek|ES256K?|EdDSA|Ed25519|secp256k1|secp256r1|prime256v1|nistp256|P-256|"
         r"X25519|curve25519|tweetnacl|libsodium|pynacl|elliptic\.P256|ecdh\.P256|ecdh\.X25519)\b"
-        r"(?!\+ml-?kem)(?!\+ml-?dsa)",
+        r"(?![+-]ml-?kem)(?![+-]ml-?dsa)",
         re.IGNORECASE,
     )),
     ("tls-pinning", re.compile(
@@ -107,6 +108,7 @@ def ssh_config_findings(text: str) -> tuple:
     has_match_exec = False
     legacy_kex_hosts = []
     host_stack = ["*"]
+    in_user_config = True
     for raw in (text or "").splitlines():
         if raw == "\x00INC_PUSH":
             host_stack.append(host_stack[-1])
@@ -117,9 +119,11 @@ def ssh_config_findings(text: str) -> tuple:
             continue
         if raw == "\x00FILE_RESET":
             host_stack = ["*"]
+            in_user_config = False
             continue
-        line = raw.split("#", 1)[0].strip()
-        if not line:
+        # OpenSSH ssh_config(5): '#' only starts a comment as the first non-whitespace character.
+        line = raw.strip()
+        if not line or line.startswith("#"):
             continue
         kw, val = _split_ssh_directive(line)
         if not kw:
@@ -132,7 +136,7 @@ def ssh_config_findings(text: str) -> tuple:
         if kw == "host":
             host_stack[-1] = val
             continue
-        if kw == "kexalgorithms":
+        if kw == "kexalgorithms" and in_user_config:
             tok = val.split()[0]
             head = tok.lstrip("^+-").split(",")[0]
             current_host = host_stack[-1]
@@ -219,8 +223,8 @@ def crypto_conf_finding(text: str, effective_first: str = "") -> Optional[Findin
     """macOS ships /etc/ssh/crypto.conf, included by ssh_config and sshd_config.
     effective_first: the head of `ssh -G`; when a hybrid leads, the user file already overrides it."""
     for raw in (text or "").splitlines():
-        line = raw.split("#", 1)[0].strip()
-        if not line:
+        line = raw.strip()
+        if not line or line.startswith("#"):
             continue
         kw, val = _split_ssh_directive(line)
         if kw != "kexalgorithms":
@@ -248,14 +252,44 @@ def _read_ssh_str(buf: bytes, pos: int) -> tuple:
     return buf[pos + 4:end], end
 
 
+def _extract_cert_key_blob(pub_line: str) -> Optional[str]:
+    """Find the base64 blob following a '*-cert*' key type on a single pub/authorized_keys line,
+    handling leading authorized_keys options (including quoted values like command=\"a b\")."""
+    s = (pub_line or "").strip()
+    if not s or s.startswith("#"):
+        return None
+    # Split respecting quoted option values (authorized_keys syntax)
+    tokens = []
+    i, n = 0, len(s)
+    while i < n:
+        while i < n and s[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        start = i
+        in_quote = False
+        while i < n and (in_quote or not s[i].isspace()):
+            if s[i] == "\\" and in_quote and i + 1 < n:
+                i += 2
+                continue
+            if s[i] == '"':
+                in_quote = not in_quote
+            i += 1
+        tokens.append(s[start:i])
+    for idx, tok in enumerate(tokens[:-1]):
+        if "-cert" in tok and tok.startswith(("ssh-", "ecdsa-", "sk-")):
+            return tokens[idx + 1]
+    return None
+
+
 def parse_ssh_cert_ca_from_pub(pub_line: str) -> tuple:
-    """Decode an OpenSSH certificate public line to extract the exact Signing CA (type, bits),
-    including exact RSA modulus bits (which `ssh-keygen -Lf` omits). Returns ('', 0) on unknown format."""
-    parts = (pub_line or "").strip().split()
-    if len(parts) < 2 or "cert" not in parts[0]:
+    """Decode a single OpenSSH certificate public line (with or without authorized_keys options) to
+    extract the exact Signing CA (type, bits), including exact RSA modulus bits. Returns ('', 0) if invalid."""
+    b64_blob = _extract_cert_key_blob(pub_line)
+    if not b64_blob:
         return ("", 0)
     try:
-        blob = base64.b64decode(parts[1])
+        blob = base64.b64decode(b64_blob)
         cert_type_b, pos = _read_ssh_str(blob, 0)
         cert_type = cert_type_b.decode("ascii")
         # nonce + key-specific fields (PROTOCOL.certkeys)

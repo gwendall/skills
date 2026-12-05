@@ -117,6 +117,27 @@ Match host *.corp exec="test -f /tmp/flag"
         has_neg_exec, _ = rules.ssh_config_findings('Match host * !exec="true"\n')
         self.assertTrue(has_neg_exec)
 
+        # Mid-line '#' is literal in OpenSSH (not a comment): must still catch Match exec and Include dirs with '#'
+        has_hash_exec, _ = rules.ssh_config_findings('Match host foo#bar exec "true"\n  User alice\n')
+        self.assertTrue(has_hash_exec)
+        with tempfile.TemporaryDirectory() as tmp:
+            ssh_dir = Path(tmp) / ".ssh"
+            hash_dir = ssh_dir / "dir#hash"
+            hash_dir.mkdir(parents=True)
+            (ssh_dir / "config").write_text('Include "dir#hash/*.conf"\n')
+            (hash_dir / "x.conf").write_text('Match exec "true"\n')
+            has_dir_hash_exec, _ = rules.ssh_config_findings(probes.read_ssh_config_tree(ssh_dir / "config"))
+            self.assertTrue(has_dir_hash_exec)
+
+        # System config per-host KexAlgorithms (after FILE_RESET) must not be blamed on ~/.ssh/config,
+        # while system Match exec must still be caught.
+        sys_only = "\x00FILE_RESET\nHost sys-legacy\n  KexAlgorithms diffie-hellman-group14-sha256\n"
+        has_sys_exec, sys_findings = rules.ssh_config_findings(sys_only)
+        self.assertFalse(has_sys_exec)
+        self.assertEqual(sys_findings, [])
+        has_sys_exec2, _ = rules.ssh_config_findings("\x00FILE_RESET\nMatch exec \"true\"\n")
+        self.assertTrue(has_sys_exec2)
+
     def test_sshd_findings_clears_when_strict_pq_configured(self):
         self.assertEqual(rules.sshd_findings(False)[0].level, "OK")
         strict = rules.sshd_findings(True, ["mlkem768x25519-sha256", "sntrup761x25519-sha512@openssh.com"],
@@ -241,6 +262,13 @@ class KeyRules(unittest.TestCase):
                             str(d / "user1.pub")], check=True, capture_output=True)
             subprocess.run(["ssh-keygen", "-q", "-s", str(d / "ca_rsa4096"), "-I", "u2", "-n", "alice",
                             str(d / "user2.pub")], check=True, capture_output=True)
+            # Multi-entry authorized_keys: regular key + cert with quoted options (RSA-4096 CA) + cert (P-256 CA)
+            ak = (
+                (d / "id_test.pub").read_text().strip() + "\n"
+                + 'from="10.0.0.1",command="echo hi" ' + (d / "user2-cert.pub").read_text().strip() + "\n"
+                + (d / "user1-cert.pub").read_text().strip() + "\n"
+            )
+            (d / "authorized_keys").write_text(ak)
             found, orphans, cert_cas = probes.ssh_dir_keys(d)
         self.assertIn(("authorized_keys (alice@mac)", "ED25519"), [(l, t) for l, t, _ in found])
         self.assertIn(("id_test.pub", "ED25519"), [(l, t) for l, t, _ in found])
@@ -250,6 +278,11 @@ class KeyRules(unittest.TestCase):
         self.assertIn("P-256", by_label["user1-cert.pub"].text)
         self.assertEqual(by_label["user2-cert.pub"].level, "OK")
         self.assertIn("RSA 4096", by_label["user2-cert.pub"].text)
+        ak_cas = [rules.ssh_cert_ca_finding(l, t, b) for l, t, b in cert_cas if l.startswith("authorized_keys")]
+        self.assertEqual(len(ak_cas), 2)
+        self.assertEqual([f.level for f in ak_cas], ["OK", "CHECK"])
+        self.assertIn("RSA 4096", ak_cas[0].text)
+        self.assertIn("P-256", ak_cas[1].text)
 
 
 class TlsRules(unittest.TestCase):
@@ -405,6 +438,7 @@ class ProjectScan(unittest.TestCase):
             (root / "prod.env").write_text("P-256=PROD_SECRET_DO_NOT_LEAK\n")
             (root / "prod.env.local").write_text("P-256=COMPOUND_ENV_SECRET\n")
             (root / "secret.json").write_text('{"k":"Ed25519_SECRET_JSON"}\n')
+            (root / "secret-prod.yaml").write_text("key: P-256_DASH_SECRET\n")
             (root / "priv.key").write_text("secp256k1 SECRET_KEY_VALUE\n")
             (root / "priv.p8").write_text("secp256r1 P8_SECRET\n")
             (root / "id_ed25519_sk").write_text("Ed25519 SK_SECRET\n")
@@ -413,7 +447,7 @@ class ProjectScan(unittest.TestCase):
                 "const tls = { curvePreferences: ['P-384'], ecdh_curves: 'X25519' };\n"
                 "const zk = 'BLS12-381';\n"
                 "const ageKey = 'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p';\n"
-                "const pqKey = 'ssh-mldsa44-ed25519 X25519+ML-KEM-768';\n"
+                "const pqKey = 'ssh-mldsa44-ed25519 X25519+ML-KEM-768 MLKEM768-X25519 X25519-MLKEM768';\n"
                 "const auth = { sigstore: true, webauthn: 'passkey', nistp256: 1 };\n"
             )
             (root / "node_modules").mkdir()
@@ -426,7 +460,8 @@ class ProjectScan(unittest.TestCase):
             self.assertFalse(any(line == 5 for _, line, _, _ in hits))
             rendered = " ".join(tok for _, _, _, tok in hits)
             for forbidden in ("SUPER_SECRET_DO_NOT_LEAK", "PROD_SECRET_DO_NOT_LEAK", "COMPOUND_ENV_SECRET",
-                              "Ed25519_SECRET_JSON", "TOP_SECRET_INLINE", "SECRET_KEY_VALUE", "P8_SECRET", "SK_SECRET"):
+                              "Ed25519_SECRET_JSON", "P-256_DASH_SECRET", "TOP_SECRET_INLINE",
+                              "SECRET_KEY_VALUE", "P8_SECRET", "SK_SECRET"):
                 self.assertNotIn(forbidden, rendered)
 
 
