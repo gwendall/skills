@@ -207,6 +207,7 @@ def tls(hosts: list) -> int:
                              "exposed)", "servers"))
             else:
                 show(Finding("CHECK", f"{label}: no TLS connection (unreachable, wrong name, proxy)"))
+                continue
         else:
             show(Finding("CHECK", "no OpenSSL 3.5+ found: post-quantum key exchange not checked "
                          "(brew install openssl@3)", "tls-clients"))
