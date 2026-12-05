@@ -15,7 +15,7 @@ by named experts, not confirmed), **unknown**.
 | 2026-12-03 | Chrome Security & Microsoft Edge | Plan to stop trusting CA keys using ECDSA P-256 on 2027-03-15 (full-page interstitial; Edge/WebView2 aligned). Leaf keys not covered, migration encouraged. Turn on X25519MLKEM768. | confirmed |
 | 2026-12-03 | Tailscale | 1.106 adds an ML-KEM-768 exchange on top of WireGuard between peers on 1.106+; control plane still X25519. | confirmed |
 | 2026-12-04 | GitHub (Git Systems team, community discussion 214623) | `ssh-mldsa44-ed25519` not accepted yet for authentication or signing, "technical limitations", no date. | confirmed |
-| 2026-12 | `age` 1.4.0 / `rage` 0.13.0 | `age` 1.4.0 switches default key generation to ML-KEM-768+X25519 hybrid and warns on classical X25519 `age1...` recipients; `rage` 0.13.0 adds native ML-KEM hybrid support (`--pq`). | confirmed |
+| 2026-12 | `age` 1.4.0 / `rage` 0.13.0 | Both switch default key generation to ML-KEM-768+X25519 hybrid and warn on classical X25519 `age1...` recipients (`rage` also adds `AGE_PQC_REQUIRED`). | confirmed |
 | 2026-12-05 | Anthropic and OpenAI (joint statement) + Big Tech coalition (Amazon, Apple, Cloudflare, Google, Meta, Microsoft, Oracle) | Weaknesses "in some of the cryptography that protects the internet", found while testing unreleased models, "in the underlying mathematics", reported to the US government. Algorithms not named, methods not published. NIST post-quantum standards not affected. Not an immediate threat to the public. Anthropic, OpenAI and Cloudflare pulled their own PQ migrations forward to 2027 (H1 2027 for Anthropic/OpenAI). Unrelated to the lattice papers. | confirmed |
 | 2026-12 | Bruce Schneier (via BleepingComputer) | A reliable source told him P-256 is broken; no details. | unknown |
 
@@ -28,7 +28,7 @@ by named experts, not confirmed), **unknown**.
   ssh and sshd (readconf.c, servconf.c).
 - TLS: OpenSSL 3.5.0 (2025-04) sends `X25519MLKEM768` by default and supports
   `SecP384r1MLKEM1024`, `SecP256r1MLKEM768`, `MLKEM768`, `MLKEM1024`; Go 1.24, Caddy 2.10,
-  Node 22.20 and 24.5 follow; GnuTLS 3.8.9+ supports ML-KEM when built with `leancrypto`/`liboqs`;
+  Node 22.20 and 24.5 follow; GnuTLS 3.8.8/3.8.9+ supports ML-KEM when built with `liboqs`/`leancrypto`;
   Apple's URLSession and Network.framework since the 26 releases.
 - GitHub's SSH server offers `mlkem768x25519-sha256` since 2026-10-14 and accepts
   `ecdsa-sha2-nistp384` keys; new RSA keys must be 3072+ bits since the same day.

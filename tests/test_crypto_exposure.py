@@ -94,16 +94,28 @@ Match host *.corp exec="test -f /tmp/flag"
         self.assertIn("old-switch", info_text)
         self.assertIn("Match host legacy-box", info_text)
 
-        # Include recursion catches Match exec inside included config files
+        # Include recursion catches Match exec / !exec inside quoted paths & paths with spaces,
+        # and splices inline so Host blocks never leak across file boundaries.
         with tempfile.TemporaryDirectory() as tmp:
             ssh_dir = Path(tmp) / ".ssh"
-            conf_d = ssh_dir / "config.d"
+            conf_d = ssh_dir / "dir with spaces"
             conf_d.mkdir(parents=True)
-            (ssh_dir / "config").write_text("Include config.d/*.conf\n")
-            (conf_d / "10-exec.conf").write_text('Match exec "true"\n  User bob\n')
+            (ssh_dir / "global.conf").write_text("KexAlgorithms ^ecdh-sha2-nistp256\n")
+            (ssh_dir / "config").write_text(
+                'Include "global.conf"\n'
+                'Host legacy-box\n'
+                '  User foo\n'
+                'Include "dir with spaces/*.conf"\n'
+            )
+            (conf_d / "10-exec.conf").write_text('Match !exec "true"\n  User bob\n')
             combined = probes.read_ssh_config_tree(ssh_dir / "config")
-            has_inc_exec, _ = rules.ssh_config_findings(combined)
+            has_inc_exec, inc_findings = rules.ssh_config_findings(combined)
             self.assertTrue(has_inc_exec)
+            # global.conf was included at top-level (*), so it must NOT be blamed on legacy-box
+            self.assertFalse(any("legacy-box" in f.text for f in inc_findings))
+
+        has_neg_exec, _ = rules.ssh_config_findings('Match host * !exec="true"\n')
+        self.assertTrue(has_neg_exec)
 
     def test_sshd_findings_clears_when_strict_pq_configured(self):
         self.assertEqual(rules.sshd_findings(False)[0].level, "OK")
@@ -153,38 +165,40 @@ class KeyRules(unittest.TestCase):
         self.assertIn("hardware FIDO", sk_ecdsa.text)
 
     def test_gpg_colons_validity_rfc9980_keygrip_fallback_and_fix_anchor(self):
-        # RFC 9980 IDs: 30=ML-DSA-65+Ed25519, 31=ML-DSA-87+Ed448, 35=ML-KEM-768+X25519, 36=ML-KEM-1024+X448
+        # RFC 9980 IDs: 30/31=ML-DSA, 32-34=SLH-DSA, 35/36=ML-KEM
         text = ("sec:u:255:22:AAAA:1700000000:1800000000::u:::scSC:::+::ed25519:::0:\n"
                 "ssb:u:255:18:BBBB:1700000000::::::e:::+::cv25519::\n"
                 "sec:u:2048:1:CCCC:1700000000:::u:::scESC:::+:::::0:\n"
                 "ssb:e:768:8:DDDD:1700000000:1700000001:::::e:::+::ky768_cv25519:8:\n"
                 "ssb:r:255:22:EEEE:1700000000::::::s:::+::ed25519::\n"
                 "sec:u:0:30:F001:1700000000::::::sc:::+::::\n"
+                "sec:u:0:32:F003:1700000000::::::sc:::+::::\n"
                 "ssb:u:0:35:F002:1700000000::::::e:::+::::\n")
         keys = rules.parse_gpg_colons(text)
         self.assertEqual(keys[5][1], "ML-DSA-65+Ed25519")
-        self.assertEqual(keys[6][1], "ML-KEM-768+X25519")
+        self.assertEqual(keys[6][1], "SLH-DSA-SHAKE-128s")
+        self.assertEqual(keys[7][1], "ML-KEM-768+X25519")
         findings = [rules.gpg_finding(*k) for k in keys]
-        self.assertEqual([f.level for f in findings], ["CHECK", "CHECK", "CHECK", "INFO", "INFO", "OK", "OK"])
+        self.assertEqual([f.level for f in findings], ["CHECK", "CHECK", "CHECK", "INFO", "INFO", "OK", "OK", "OK"])
         self.assertEqual(findings[2].fix, "gpg")
         self.assertIn("expired", findings[3].text)
         self.assertIn("revoked", findings[4].text)
         self.assertNotIn("  (", findings[3].text)
 
-        # Fallback when gpg-agent is not running: match public keygrips against private-keys-v1.d/*.key
+        # Fallback when gpg-agent is not running: supports single and comma-separated GnuPG 2.5 composite keygrips
         pub_colons = (
             "pub:u:255:22:AAAA:1700000000:::u:::scSC:::::ed25519:::0:\n"
             "fpr:::::::::1111:\n"
             "grp:::::::::DEADBEEF1111:\n"
-            "sub:u:255:18:BBBB:1700000000::::::e:::::cv25519::\n"
-            "grp:::::::::CAFEBABE2222:\n"
+            "sub:u:768:8:BBBB:1700000000::::::e:::::ky768_bp256:8 23:\n"
+            "grp:::::::::F09E4ED8DF4DD704,E387CCD9BA08EEE3:\n"
             "pub:u:4096:1:OTHER:1700000000:::u:::sc:::::::\n"
             "grp:::::::::999999999999:\n"
         )
-        matched = rules.parse_gpg_public_for_keygrips(pub_colons, {"DEADBEEF1111", "CAFEBABE2222"})
+        matched = rules.parse_gpg_public_for_keygrips(pub_colons, {"DEADBEEF1111", "F09E4ED8DF4DD704"})
         self.assertEqual(len(matched), 2)
         self.assertEqual([(m[0], m[1], m[3]) for m in matched],
-                         [("sec", "EdDSA", "ed25519"), ("ssb", "ECDH", "cv25519")])
+                         [("sec", "EdDSA", "ed25519"), ("ssb", "Kyber", "ky768_bp256")])
 
     def test_gpg_kyber_subkey_is_post_quantum(self):
         keys = rules.parse_gpg_colons("ssb:u:768:8:959BF3F3CD2163F4:1796509765:1796596165:::::e:::+::ky768_cv25519:8:\n")
@@ -214,21 +228,28 @@ class KeyRules(unittest.TestCase):
             (d / "authorized_keys").write_text((d / "id_test.pub").read_text())
             (d / "orphan").write_text((d / "id_test").read_text())
             (d / "id_test").unlink()
-            # Sign an RSA-3072 user key with a P-256 CA to ensure Signing CA is caught
+            # Sign RSA-3072 user keys with P-256 CA and RSA-4096 CA to verify exact CA key inspection
             subprocess.run(["ssh-keygen", "-q", "-t", "ecdsa", "-b", "256", "-N", "",
-                            "-f", str(d / "ca")], check=True)
+                            "-f", str(d / "ca_p256")], check=True)
+            subprocess.run(["ssh-keygen", "-q", "-t", "rsa", "-b", "4096", "-N", "",
+                            "-f", str(d / "ca_rsa4096")], check=True)
             subprocess.run(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "",
-                            "-f", str(d / "user")], check=True)
-            subprocess.run(["ssh-keygen", "-q", "-s", str(d / "ca"), "-I", "u1", "-n", "alice",
-                            str(d / "user.pub")], check=True, capture_output=True)
+                            "-f", str(d / "user1")], check=True)
+            subprocess.run(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "",
+                            "-f", str(d / "user2")], check=True)
+            subprocess.run(["ssh-keygen", "-q", "-s", str(d / "ca_p256"), "-I", "u1", "-n", "alice",
+                            str(d / "user1.pub")], check=True, capture_output=True)
+            subprocess.run(["ssh-keygen", "-q", "-s", str(d / "ca_rsa4096"), "-I", "u2", "-n", "alice",
+                            str(d / "user2.pub")], check=True, capture_output=True)
             found, orphans, cert_cas = probes.ssh_dir_keys(d)
         self.assertIn(("authorized_keys (alice@mac)", "ED25519"), [(l, t) for l, t, _ in found])
         self.assertIn(("id_test.pub", "ED25519"), [(l, t) for l, t, _ in found])
         self.assertEqual(orphans, ["orphan"])
-        self.assertEqual(len(cert_cas), 1)
-        ca_finding = rules.ssh_cert_ca_finding(*cert_cas[0])
-        self.assertEqual(ca_finding.level, "CHECK")
-        self.assertIn("P-256", ca_finding.text)
+        by_label = {label: rules.ssh_cert_ca_finding(label, t, b) for label, t, b in cert_cas}
+        self.assertEqual(by_label["user1-cert.pub"].level, "CHECK")
+        self.assertIn("P-256", by_label["user1-cert.pub"].text)
+        self.assertEqual(by_label["user2-cert.pub"].level, "OK")
+        self.assertIn("RSA 4096", by_label["user2-cert.pub"].text)
 
 
 class TlsRules(unittest.TestCase):
@@ -238,8 +259,8 @@ class TlsRules(unittest.TestCase):
         self.assertEqual(rules.tls_lib_finding("x", "OpenSSL 3.0.13").level, "CHECK")
         self.assertEqual(rules.tls_lib_finding("x", "LibreSSL 3.3.6").level, "CHECK")
         self.assertEqual(rules.tls_lib_finding("x", "SecureTransport").level, "CHECK")
-        self.assertEqual(rules.tls_lib_finding("x", "GnuTLS 3.8.9").level, "INFO")
-        self.assertEqual(rules.tls_lib_finding("x", "GnuTLS 3.8.3").level, "CHECK")
+        self.assertEqual(rules.tls_lib_finding("x", "GnuTLS 3.8.8").level, "INFO")
+        self.assertEqual(rules.tls_lib_finding("x", "GnuTLS 3.8.7").level, "CHECK")
         self.assertEqual(rules.go_finding("go version go1.24.1 linux/amd64").level, "OK")
         self.assertEqual(rules.go_finding("go version go1.23.4 darwin/arm64").level, "ACT")
 
@@ -249,7 +270,12 @@ class TlsRules(unittest.TestCase):
         self.assertEqual(rules.parse_host_port("https://user:pw@api.example.com:8443/v1?x=1"), ("api.example.com", 8443))
         self.assertEqual(rules.parse_host_port("https://example.com?x=1"), ("example.com", 443))
         self.assertEqual(rules.parse_host_port("[::1]:8443"), ("::1", 8443))
+        self.assertEqual(rules.parse_host_port("::1"), ("::1", 443))
+        for bad in ("example.com:99999", "example.com:0", "example.com:abc", "example.com:",
+                    "[::1]:99999", "[::1]:abc", "[foo"):
+            self.assertEqual(rules.parse_host_port(bad), ("", 0), bad)
         self.assertFalse(rules.is_valid_host("-help"))
+        self.assertFalse(rules.is_valid_host("example.com:abc"))
         v6_cmd = probes._s_client_base("openssl", "::1", 8443)
         self.assertIn("[::1]:8443", v6_cmd)
         self.assertNotIn("-servername", v6_cmd)
@@ -377,6 +403,7 @@ class ProjectScan(unittest.TestCase):
             root = Path(tmp)
             (root / ".env").write_text("ED25519_SIGNER_SECRET=SUPER_SECRET_DO_NOT_LEAK\n")
             (root / "prod.env").write_text("P-256=PROD_SECRET_DO_NOT_LEAK\n")
+            (root / "prod.env.local").write_text("P-256=COMPOUND_ENV_SECRET\n")
             (root / "secret.json").write_text('{"k":"Ed25519_SECRET_JSON"}\n')
             (root / "priv.key").write_text("secp256k1 SECRET_KEY_VALUE\n")
             (root / "priv.p8").write_text("secp256r1 P8_SECRET\n")
@@ -398,7 +425,7 @@ class ProjectScan(unittest.TestCase):
             self.assertTrue(all(rel == "app.ts" for rel, _, _, _ in hits))
             self.assertFalse(any(line == 5 for _, line, _, _ in hits))
             rendered = " ".join(tok for _, _, _, tok in hits)
-            for forbidden in ("SUPER_SECRET_DO_NOT_LEAK", "PROD_SECRET_DO_NOT_LEAK",
+            for forbidden in ("SUPER_SECRET_DO_NOT_LEAK", "PROD_SECRET_DO_NOT_LEAK", "COMPOUND_ENV_SECRET",
                               "Ed25519_SECRET_JSON", "TOP_SECRET_INLINE", "SECRET_KEY_VALUE", "P8_SECRET", "SK_SECRET"):
                 self.assertNotIn(forbidden, rendered)
 
@@ -441,6 +468,9 @@ class Cli(unittest.TestCase):
         bad_tls = cli("tls", "-help")
         self.assertEqual(bad_tls.returncode, 2)
         self.assertIn("invalid host", bad_tls.stdout)
+        bad_port = cli("tls", "example.com:99999")
+        self.assertEqual(bad_port.returncode, 2)
+        self.assertIn("invalid host", bad_port.stdout)
 
 
 if __name__ == "__main__":

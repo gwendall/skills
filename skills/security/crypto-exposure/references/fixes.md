@@ -61,8 +61,8 @@ What an HTTPS client offers depends on its TLS library.
   supports `SecP384r1MLKEM1024`, `SecP256r1MLKEM768`, `MLKEM1024`, `MLKEM768`).
 - **LibreSSL** (Apple's `/usr/bin/curl`, `/usr/bin/openssl`, system `/usr/bin/python3` on
   macOS) and **SecureTransport** do not offer ML-KEM.
-- **GnuTLS 3.8.9+** supports ML-KEM hybrid groups when built with `leancrypto` or `liboqs`
-  and enabled in the system crypto policy; older GnuTLS does not.
+- **GnuTLS 3.8.8/3.8.9+** supports ML-KEM hybrid groups when built with `liboqs` (3.8.8+)
+  or `leancrypto` (3.8.9+) and enabled in the system crypto policy; older GnuTLS does not.
 - **Apple:** `URLSession` and `Network.framework` offer `X25519MLKEM768` by default since
   macOS and iOS 26 (Safari and most native apps); SecureTransport never will. Test:
   `nscurl --tls-diagnostics https://host`.
@@ -234,14 +234,16 @@ ssh -i ~/.ssh/id_mldsa44_ed25519 -o IdentitiesOnly=yes user@host true
 
 File and message encryption (harvest-now-decrypt-later targets):
 
-- **`age` / `rage` / `sops`:** `age` v1.4.0 generates post-quantum ML-KEM-768+X25519 hybrid
-  keys by default and warns on classical `age1...` X25519 recipients; `rage` v0.13.0 adds
-  native ML-KEM hybrid support (`rage-keygen --pq`, `AGE_PQC_REQUIRED`). Upgrade, generate
-  a new hybrid identity, update `.sops.yaml` recipients, and re-encrypt (`sops updatekeys`
-  / re-encrypt backups).
+- **`age` / `rage` / `sops`:** `age` v1.4.0 and `rage` v0.13.0 generate post-quantum
+  ML-KEM-768+X25519 hybrid keys by default and warn on classical `age1...` X25519 recipients
+  (`rage` also supports `--pq=false` and `AGE_PQC_REQUIRED`). Upgrade, generate a new hybrid
+  identity, update `.sops.yaml` recipients, and re-encrypt (`sops updatekeys` / re-encrypt
+  backups).
 - **GnuPG 2.5.16+** (the 2.5 series is the stable one) has composite Kyber (ML-KEM) plus
-  ECC encryption keys: a new key with `gpg --quick-gen-key 'Name <you@example.org>' pqc`,
-  or a new encryption subkey on an existing key with
+  ECC encryption keys: a new key with `gpg --quick-gen-key 'Name <you@example.org>' pqc`
+  (note: its default primary signing key uses `brainpoolP384r1`, which sits outside the
+  NSA's P-384/P-521 list even though its Kyber encryption subkey is post-quantum), or a
+  new encryption subkey on an existing key with
   `gpg --quick-add-key <FPR> kyber768_cv25519 encr`.
 - GnuPG composite keys are encryption only: no post-quantum signatures in GnuPG yet, and
   the format is LibrePGP's, which other OpenPGP tools may not read. Publish the new subkey

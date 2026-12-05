@@ -186,8 +186,8 @@ def tls(hosts: list) -> int:
     parsed = []
     for spec in hosts:
         host, port = rules.parse_host_port(spec)
-        if not rules.is_valid_host(host):
-            print(f"invalid host: {spec!r}")
+        if not port or not rules.is_valid_host(host):
+            print(f"invalid host or port: {spec!r}")
             return 2
         parsed.append((host, port))
     pq_ssl = probes.pq_openssl()
@@ -224,6 +224,9 @@ def ssh(args: list) -> int:
             allow_match_exec = True
         elif a.startswith("-"):
             print(f"unknown option: {a}")
+            return 2
+        elif not rules.is_valid_host(a):
+            print(f"invalid host: {a!r}")
             return 2
         else:
             hosts.append(a)

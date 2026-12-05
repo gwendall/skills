@@ -11,6 +11,7 @@ import glob
 import ipaddress
 import os
 import platform
+import shlex
 import shutil
 import socket
 import ssl
@@ -108,13 +109,21 @@ def ssh_version() -> str:
     return (err or out).strip()
 
 
-def read_ssh_config_tree(root_file: Path = None, max_depth: int = 5, max_files: int = 50) -> str:
-    """Read ~/.ssh/config and follow Include globs recursively (bounded, cycle-safe) so Match exec
-    and per-host KexAlgorithms inside included files are caught before running ssh/ssh -G."""
+def _split_include_patterns(val: str) -> list:
+    try:
+        return shlex.split(val)
+    except ValueError:
+        return [tok.strip("\"'") for tok in val.split() if tok.strip("\"'")]
+
+
+def read_ssh_config_tree(root_file: Path = None, max_depth: int = 5, max_files: int = 50,
+                         max_bytes: int = 512_000) -> str:
+    """Read an ssh_config file and splice Include globs inline (bounded, cycle-safe, quoted paths supported)
+    with Host-scope sentinels so Host blocks never leak across file boundaries."""
     start = root_file if root_file is not None else (HOME / ".ssh" / "config")
     base_dir = start.parent
     seen = set()
-    chunks = []
+    out_lines = []
 
     def visit(path: Path, depth: int) -> None:
         if depth > max_depth or len(seen) >= max_files or not path.is_file():
@@ -123,30 +132,36 @@ def read_ssh_config_tree(root_file: Path = None, max_depth: int = 5, max_files: 
         if real in seen:
             return
         seen.add(real)
-        text = read_small(str(path))
+        text = read_small(str(path), limit=max_bytes)
         if not text:
             return
-        chunks.append(text)
         for raw in text.splitlines():
-            line = raw.split("#", 1)[0].strip()
-            if not line:
-                continue
-            kw, val = rules._split_ssh_directive(line)
-            if kw != "include":
-                continue
-            for pattern in val.split():
-                p_exp = os.path.expanduser(pattern)
-                if not os.path.isabs(p_exp):
-                    p_exp = str(base_dir / p_exp)
-                for match in sorted(glob.glob(p_exp)):
-                    visit(Path(match), depth + 1)
+            stripped = raw.split("#", 1)[0].strip()
+            if stripped:
+                kw, val = rules._split_ssh_directive(stripped)
+                if kw == "include":
+                    for pattern in _split_include_patterns(val):
+                        p_exp = os.path.expanduser(pattern)
+                        if not os.path.isabs(p_exp):
+                            p_exp = str(base_dir / p_exp)
+                        for match in sorted(glob.glob(p_exp)):
+                            out_lines.append("\x00INC_PUSH")
+                            visit(Path(match), depth + 1)
+                            out_lines.append("\x00INC_POP")
+                    continue
+            out_lines.append(raw)
 
     visit(start, 0)
-    return "\n".join(chunks)
+    return "\n".join(out_lines)
 
 
 def ssh_config_text() -> str:
-    return read_ssh_config_tree()
+    """Combined user (~/.ssh/config) and system (/etc/ssh/ssh_config) config trees with file-boundary resets."""
+    user_tree = read_ssh_config_tree(HOME / ".ssh" / "config")
+    sys_tree = read_ssh_config_tree(Path("/etc/ssh/ssh_config"))
+    if user_tree and sys_tree:
+        return user_tree + "\n\x00FILE_RESET\n" + sys_tree
+    return user_tree or sys_tree
 
 
 def ssh_effective(host: str) -> dict:
@@ -181,10 +196,10 @@ def age_versions() -> list:
     return found
 
 
-def read_small(path: str) -> str:
+def read_small(path: str, limit: int = 20000) -> str:
     p = Path(path)
     try:
-        return p.read_text(errors="replace")[:20000] if p.is_file() else ""
+        return p.read_text(errors="replace")[:limit] if p.is_file() else ""
     except OSError:
         return ""
 
@@ -217,8 +232,10 @@ def ssh_dir_keys(ssh_dir: Path) -> tuple:
                     label = p.name
                 found.append((label, t, bits))
                 if "-CERT" in t.upper() or p.name.endswith("-cert.pub"):
-                    _, cert_out, _ = run(["ssh-keygen", "-Lf", str(p)], timeout=5)
-                    ca_type, ca_bits = rules.parse_ssh_cert_ca(cert_out)
+                    ca_type, ca_bits = rules.parse_ssh_cert_ca_from_pub(read_small(str(p)))
+                    if not ca_type:
+                        _, cert_out, _ = run(["ssh-keygen", "-Lf", str(p)], timeout=5)
+                        ca_type, ca_bits = rules.parse_ssh_cert_ca(cert_out)
                     cert_cas.append((label, ca_type, ca_bits))
         elif not p.name.startswith(("known_hosts", "config", ".")):
             if p.with_name(p.name + ".pub").exists():
@@ -503,13 +520,14 @@ def scan_project(root: Path, max_file_bytes: int = 512_000, max_hits: int = 200)
         for fname in sorted(filenames):
             low = fname.lower()
             if (low.startswith((".env", "secrets", "secret.", "secret_"))
+                    or ".env." in low
                     or low in SCAN_SKIP_NAMES
                     or low.endswith(".min.js")
                     or Path(low).suffix in SCAN_SKIP_EXTS):
                 continue
             p = Path(dirpath) / fname
             try:
-                if not p.is_file() or p.is_symlink() or p.stat().st_size > max_file_bytes:
+                if p.is_symlink() or not p.is_file() or p.stat().st_size > max_file_bytes:
                     continue
                 raw = p.read_bytes()
             except OSError:
