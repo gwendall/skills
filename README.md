@@ -102,6 +102,8 @@ Idempotent; re-run it after a `git pull`. Skills are flattened by name, so skill
 │   │   ├── safe-disk-cleanup/
 │   │   ├── safe-memory-manager/
 │   │   └── claude-token-spend/
+│   ├── security/
+│   │   └── crypto-exposure/
 │   ├── lifestyle/
 │   │   └── city-events/
 │   └── writing/
