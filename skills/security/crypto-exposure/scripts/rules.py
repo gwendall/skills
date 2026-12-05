@@ -5,7 +5,10 @@ Levels: ACT (do something), CHECK (look closer), OK, INFO.
 """
 from __future__ import annotations
 
+import base64
+import ipaddress
 import re
+import struct
 from typing import NamedTuple, Optional
 
 PQ_KEX = (
@@ -99,12 +102,22 @@ def _split_ssh_directive(line: str) -> tuple:
 
 
 def ssh_config_findings(text: str) -> tuple:
-    """Scan ~/.ssh/config (and resolved Include files, read-only) for Match exec and custom KexAlgorithms.
-    Returns (has_match_exec, findings)."""
+    """Scan ssh_config (and inline-resolved Include files, read-only) for Match [!]exec and custom KexAlgorithms.
+    Returns (has_match_exec, findings). File boundary sentinels prevent Host scope leaking across files."""
     has_match_exec = False
     legacy_kex_hosts = []
-    current_host = "*"
+    host_stack = ["*"]
     for raw in (text or "").splitlines():
+        if raw == "\x00INC_PUSH":
+            host_stack.append(host_stack[-1])
+            continue
+        if raw == "\x00INC_POP":
+            if len(host_stack) > 1:
+                host_stack.pop()
+            continue
+        if raw == "\x00FILE_RESET":
+            host_stack = ["*"]
+            continue
         line = raw.split("#", 1)[0].strip()
         if not line:
             continue
@@ -112,21 +125,22 @@ def ssh_config_findings(text: str) -> tuple:
         if not kw:
             continue
         if kw == "match":
-            if re.search(r"(?i)(?:^|\s|,)exec(?:\s|=|$)", val):
+            if re.search(r"(?i)(?:^|\s|,)!?exec(?:\s|=|$)", val):
                 has_match_exec = True
-            current_host = "*" if val.lower() == "all" else f"Match {val}"
+            host_stack[-1] = "*" if val.lower() == "all" else f"Match {val}"
             continue
         if kw == "host":
-            current_host = val
+            host_stack[-1] = val
             continue
         if kw == "kexalgorithms":
             tok = val.split()[0]
             head = tok.lstrip("^+-").split(",")[0]
+            current_host = host_stack[-1]
             if current_host != "*" and head not in PQ_KEX:
                 legacy_kex_hosts.append(f"{current_host} ({tok})")
     out = []
     if has_match_exec:
-        out.append(Finding("CHECK", "~/.ssh/config (or an Included file) contains 'Match exec': read it before "
+        out.append(Finding("CHECK", "ssh config (or an Included/system file) contains 'Match exec': read it before "
                            "running ssh/ssh -G (skipped automatically; pass --allow-match-exec once inspected)",
                            "ssh-client-kex"))
     if legacy_kex_hosts:
@@ -189,15 +203,14 @@ def tailscale_finding(version: str) -> Finding:
 
 
 def age_finding(tool: str, version: str) -> Finding:
-    """age 1.4.0+ and rage 0.13.0+ support native ML-KEM-768+X25519 hybrid keys."""
+    """age 1.4.0+ and rage 0.13.0+ default to ML-KEM-768+X25519 hybrid keys."""
     m = re.search(r"(\d+)\.(\d+)", version or "")
     if not m:
         return Finding("INFO", f"{tool}: {version or 'unknown'}")
     v = (int(m.group(1)), int(m.group(2)))
     floor = (0, 13) if tool == "rage" else (1, 4)
     if v >= floor:
-        note = "post-quantum ML-KEM hybrid by default" if tool == "age" else "supports native ML-KEM hybrid (--pq)"
-        return Finding("OK", f"{tool} {v[0]}.{v[1]}: {note}")
+        return Finding("OK", f"{tool} {v[0]}.{v[1]}: post-quantum ML-KEM hybrid by default")
     return Finding("CHECK", f"{tool} {v[0]}.{v[1]}: classical X25519 only (upgrade to "
                    f"{tool} {floor[0]}.{floor[1]}+ for ML-KEM hybrid)", "gpg")
 
@@ -223,6 +236,65 @@ def crypto_conf_finding(text: str, effective_first: str = "") -> Optional[Findin
         if not value.startswith(("^", "+", "-")) and not any(k in PQ_KEX for k in value.split(",")):
             return Finding("ACT", f"/etc/ssh/crypto.conf limits key exchange to {value}", "ssh-client-kex")
     return None
+
+
+def _read_ssh_str(buf: bytes, pos: int) -> tuple:
+    if pos + 4 > len(buf):
+        raise ValueError("truncated ssh string")
+    n = struct.unpack(">I", buf[pos:pos + 4])[0]
+    end = pos + 4 + n
+    if end > len(buf):
+        raise ValueError("truncated ssh string body")
+    return buf[pos + 4:end], end
+
+
+def parse_ssh_cert_ca_from_pub(pub_line: str) -> tuple:
+    """Decode an OpenSSH certificate public line to extract the exact Signing CA (type, bits),
+    including exact RSA modulus bits (which `ssh-keygen -Lf` omits). Returns ('', 0) on unknown format."""
+    parts = (pub_line or "").strip().split()
+    if len(parts) < 2 or "cert" not in parts[0]:
+        return ("", 0)
+    try:
+        blob = base64.b64decode(parts[1])
+        cert_type_b, pos = _read_ssh_str(blob, 0)
+        cert_type = cert_type_b.decode("ascii")
+        # nonce + key-specific fields (PROTOCOL.certkeys)
+        if cert_type == "ssh-rsa-cert-v01@openssh.com":
+            key_fields = 3  # nonce, e, n
+        elif cert_type in ("ssh-ed25519-cert-v01@openssh.com", "ssh-mldsa44-ed25519-cert-v01@openssh.com",
+                           "ssh-mldsa44-ed25519-cert"):
+            key_fields = 2  # nonce, pk
+        elif cert_type.startswith("ecdsa-sha2-nistp") and cert_type.endswith("-cert-v01@openssh.com"):
+            key_fields = 3  # nonce, curve, Q
+        elif cert_type == "sk-ssh-ed25519-cert-v01@openssh.com":
+            key_fields = 3  # nonce, pk, application
+        elif cert_type == "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com":
+            key_fields = 4  # nonce, curve, Q, application
+        else:
+            return ("", 0)
+        for _ in range(key_fields):
+            _, pos = _read_ssh_str(blob, pos)
+        pos += 12  # uint64 serial + uint32 type
+        for _ in range(2):  # key_id, valid_principals
+            _, pos = _read_ssh_str(blob, pos)
+        pos += 16  # uint64 valid_after + uint64 valid_before
+        for _ in range(3):  # critical_options, extensions, reserved
+            _, pos = _read_ssh_str(blob, pos)
+        sig_key, pos = _read_ssh_str(blob, pos)
+        _, pos = _read_ssh_str(blob, pos)  # signature
+        if pos != len(blob):
+            return ("", 0)
+        ca_type_b, kpos = _read_ssh_str(sig_key, 0)
+        ca_type = ca_type_b.decode("ascii")
+        if ca_type == "ssh-rsa":
+            _, kpos = _read_ssh_str(sig_key, kpos)  # e
+            n_bytes, _ = _read_ssh_str(sig_key, kpos)  # n
+            bits = int.from_bytes(n_bytes.lstrip(b"\x00"), "big").bit_length()
+            return ("RSA", bits)
+        bm = re.search(r"nistp(\d+)", ca_type, re.IGNORECASE)
+        return (ca_type, int(bm.group(1)) if bm else (256 if "ed25519" in ca_type.lower() else 0))
+    except Exception:
+        return ("", 0)
 
 
 def parse_ssh_cert_ca(cert_details: str) -> tuple:
@@ -289,6 +361,7 @@ GPG_ALGOS = {
     "18": "ECDH", "19": "ECDSA", "22": "EdDSA",
     "25": "X25519", "26": "X448", "27": "Ed25519", "28": "Ed448",
     "30": "ML-DSA-65+Ed25519", "31": "ML-DSA-87+Ed448",
+    "32": "SLH-DSA-SHAKE-128s", "33": "SLH-DSA-SHAKE-128f", "34": "SLH-DSA-SHAKE-256s",
     "35": "ML-KEM-768+X25519", "36": "ML-KEM-1024+X448",
 }
 GPG_INACTIVE = {"e": "expired", "r": "revoked", "d": "disabled"}
@@ -308,7 +381,8 @@ def parse_gpg_colons(text: str) -> list:
 
 def parse_gpg_public_for_keygrips(text: str, private_keygrips: set) -> list:
     """Fallback when gpg-agent is not running: match `gpg --list-keys --with-colons --with-keygrip`
-    pub/sub records whose following `grp` field appears in `$GNUPGHOME/private-keys-v1.d/*.key`."""
+    pub/sub records whose following `grp` field (possibly comma-separated for GnuPG 2.5 composite
+    PQC keys) overlaps `$GNUPGHOME/private-keys-v1.d/*.key`."""
     if not private_keygrips:
         return []
     keys = []
@@ -321,7 +395,8 @@ def parse_gpg_public_for_keygrips(text: str, private_keygrips: set) -> list:
             curve = f[16] if len(f) > 16 else ""
             pending = (kind, GPG_ALGOS.get(f[3], f[3]), int(f[2] or 0), curve, validity)
         elif f[0] == "grp" and pending is not None and len(f) > 9:
-            if f[9].upper() in private_keygrips:
+            grips = [g.strip().upper() for g in f[9].split(",") if g.strip()]
+            if any(g in private_keygrips for g in grips):
                 keys.append(pending)
             pending = None
     return keys
@@ -333,8 +408,8 @@ def gpg_finding(kind: str, algo: str, bits: int, curve: str, validity: str = "")
         detail = " ".join(str(x) for x in (algo, curve or bits or "") if x)
         return Finding("INFO", f"{label}: {detail} ({GPG_INACTIVE[validity]}, inactive)")
     c = (curve or "").lower()
-    if algo == "Kyber" or algo.startswith(("ML-KEM", "ML-DSA")) or "kyber" in c or c.startswith("ky"):
-        return Finding("OK", f"{label}: post-quantum composite ({curve or algo})")
+    if algo == "Kyber" or algo.startswith(("ML-KEM", "ML-DSA", "SLH-DSA")) or "kyber" in c or c.startswith("ky"):
+        return Finding("OK", f"{label}: post-quantum ({curve or algo})")
     if algo == "RSA":
         return key_finding(label, "RSA", bits, fix="gpg")
     if algo == "DSA":
@@ -365,9 +440,9 @@ def tls_lib_finding(name: str, version: str) -> Finding:
         return Finding("CHECK", f"{name}: {v} (no ML-KEM before 3.5: clients using it stay classical)", "tls-clients")
     gm = re.search(r"GnuTLS (\d+)\.(\d+)\.(\d+)", v)
     if gm:
-        if (int(gm.group(1)), int(gm.group(2)), int(gm.group(3))) >= (3, 8, 9):
+        if (int(gm.group(1)), int(gm.group(2)), int(gm.group(3))) >= (3, 8, 8):
             return Finding("INFO", f"{name}: {v} (supports ML-KEM when built with leancrypto/liboqs and enabled in policy)")
-        return Finding("CHECK", f"{name}: {v} (no ML-KEM before GnuTLS 3.8.9)", "tls-clients")
+        return Finding("CHECK", f"{name}: {v} (no ML-KEM before GnuTLS 3.8.8/3.8.9)", "tls-clients")
     return Finding("INFO", f"{name}: {v or 'unknown'}")
 
 
@@ -381,25 +456,56 @@ def go_finding(version: str) -> Finding:
 
 
 def parse_host_port(spec: str, default_port: int = 443) -> tuple:
-    """'https://api.example.com:8443/v1?x=1' -> ('api.example.com', 8443); '[::1]:8443' -> ('::1', 8443)."""
+    """'https://api.example.com:8443/v1?x=1' -> ('api.example.com', 8443); '[::1]:8443' -> ('::1', 8443).
+    Returns ('', 0) on malformed bracket or non-numeric/out-of-range port."""
     s = (spec or "").strip()
     s = re.sub(r"^https?://", "", s, flags=re.IGNORECASE)
     s = re.split(r"[/?#]", s, maxsplit=1)[0]
     if "@" in s:
         s = s.rsplit("@", 1)[1]
+    if not s:
+        return "", 0
     if s.startswith("["):
-        m = re.match(r"^\[([^\]]+)\](?::(\d+))?$", s)
-        if m:
-            return m.group(1), int(m.group(2)) if m.group(2) else default_port
-    if s.count(":") == 1:
+        m = re.match(r"^\[([^\]]+)\](?::(.+))?$", s)
+        if not m:
+            return "", 0
+        host, port_s = m.group(1), m.group(2)
+        if port_s is None:
+            return host, default_port
+        if not port_s.isdigit():
+            return "", 0
+        port = int(port_s)
+        return (host, port) if 1 <= port <= 65535 else ("", 0)
+    if "[" in s or "]" in s:
+        return "", 0
+    if ":" in s:
+        try:
+            ipaddress.IPv6Address(s)
+            return s, default_port
+        except ValueError:
+            pass
+        if s.count(":") != 1:
+            return "", 0
         host, port_s = s.rsplit(":", 1)
-        if port_s.isdigit():
-            return host, int(port_s)
+        if not port_s.isdigit():
+            return "", 0
+        port = int(port_s)
+        return (host, port) if 1 <= port <= 65535 else ("", 0)
     return s, default_port
 
 
 def is_valid_host(host: str) -> bool:
-    return bool(host) and not host.startswith("-") and not any(c.isspace() for c in host)
+    if not host or host.startswith("-") or any(c.isspace() for c in host):
+        return False
+    if "[" in host or "]" in host:
+        return False
+    if ":" in host:
+        try:
+            ipaddress.IPv6Address(host)
+            return True
+        except ValueError:
+            return False
+    return True
 
 
 def parse_negotiated_tls_group(output: str) -> str:
