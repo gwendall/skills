@@ -267,8 +267,10 @@ Fallback with ripgrep (same safety rule: `-o` prints matched tokens only, never 
 rg -n -o -i 'ES256K?|EdDSA|Ed25519|secp256k1|secp256r1|prime256v1|nistp256|P-256|ECDSA|ECDH|X25519|curve25519|ed25519-dalek|tweetnacl|libsodium|pynacl|noble/curves|@noble/ed25519|elliptic|CurvePreferences|ecdhCurve|ecdh_curves|set_ecdh_curve|ssl_ecdh_curve|ssl-default-bind-curves|BLS12[-_]?381|BN254|alt_bn128|sigstore|cosign|fulcio|siwe|webauthn|passkeys?|\bage1[0-9a-z]{58}\b' \
   --glob '!**/.git/**' --glob '!**/node_modules/**' --glob '!**/vendor/**' \
   --glob '!**/dist/**' --glob '!**/build/**' --glob '!**/.next/**' --glob '!**/target/**' --glob '!**/.venv/**' \
-  --glob '!**/*.lock' --glob '!**/*.min.js' --glob '!**/.env*' --glob '!**/*.env' --glob '!**/*.pem' --glob '!**/*.key' \
-  --glob '!**/*.p8' --glob '!**/*.p12' --glob '!**/*.pfx' --glob '!**/*.jks' --glob '!**/*.ppk' --glob '!**/secret*'
+  --glob '!**/*.lock' --glob '!**/*.min.js' --glob '!**/.env*' --glob '!**/*.env' --glob '!**/*.env.*' \
+  --glob '!**/*.pem' --glob '!**/*.key' --glob '!**/*.p8' --glob '!**/*.p12' --glob '!**/*.pfx' \
+  --glob '!**/*.jks' --glob '!**/*.ppk' --glob '!**/*.asc' --glob '!**/*.gpg' --glob '!**/*.kdbx' \
+  --glob '!**/*.keystore' --glob '!**/secret*'
 ```
 
 | Found | What to do |

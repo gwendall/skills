@@ -136,8 +136,8 @@ def read_ssh_config_tree(root_file: Path = None, max_depth: int = 5, max_files: 
         if not text:
             return
         for raw in text.splitlines():
-            stripped = raw.split("#", 1)[0].strip()
-            if stripped:
+            stripped = raw.strip()
+            if stripped and not stripped.startswith("#"):
                 kw, val = rules._split_ssh_directive(stripped)
                 if kw == "include":
                     for pattern in _split_include_patterns(val):
@@ -224,7 +224,10 @@ def ssh_dir_keys(ssh_dir: Path) -> tuple:
             continue
         if p.suffix == ".pub" or p.name in ("authorized_keys", "authorized_keys2"):
             _, out, _ = run(["ssh-keygen", "-lf", str(p)])
-            for bits, comment, t in parse_keygen_lines(out):
+            entries = parse_keygen_lines(out)
+            cert_lines = None
+            cert_idx = 0
+            for bits, comment, t in entries:
                 if p.name in ("authorized_keys", "authorized_keys2"):
                     tag = comment if comment and comment not in ("no comment", p.name) else "who can log in here"
                     label = f"{p.name} ({tag})"
@@ -232,8 +235,14 @@ def ssh_dir_keys(ssh_dir: Path) -> tuple:
                     label = p.name
                 found.append((label, t, bits))
                 if "-CERT" in t.upper() or p.name.endswith("-cert.pub"):
-                    ca_type, ca_bits = rules.parse_ssh_cert_ca_from_pub(read_small(str(p)))
-                    if not ca_type:
+                    if cert_lines is None:
+                        raw_lines = read_small(str(p), limit=512_000).splitlines()
+                        cert_lines = [ln for ln in raw_lines if rules._extract_cert_key_blob(ln)]
+                    ca_type, ca_bits = ("", 0)
+                    if cert_idx < len(cert_lines):
+                        ca_type, ca_bits = rules.parse_ssh_cert_ca_from_pub(cert_lines[cert_idx])
+                        cert_idx += 1
+                    if not ca_type and p.name.endswith("-cert.pub"):
                         _, cert_out, _ = run(["ssh-keygen", "-Lf", str(p)], timeout=5)
                         ca_type, ca_bits = rules.parse_ssh_cert_ca(cert_out)
                     cert_cas.append((label, ca_type, ca_bits))
@@ -421,6 +430,9 @@ def ssh_probe(host: str, kex: str = "") -> str:
            "-o", "KbdInteractiveAuthentication=no", "-o", "GSSAPIAuthentication=no",
            "-o", "ProxyJump=none", "-o", "ProxyCommand=none", "-o", "RemoteCommand=none",
            "-o", "RequestTTY=no", "-o", "PermitLocalCommand=no"]
+    ver = rules.parse_openssh_version(ssh_version())
+    if ver is not None and ver >= (8, 5):
+        cmd += ["-o", "KnownHostsCommand=none"]
     if kex:
         cmd += ["-o", f"KexAlgorithms={kex}"]
     _, out, err = run(cmd + ["--", host, "true"], timeout=20)
@@ -519,7 +531,7 @@ def scan_project(root: Path, max_file_bytes: int = 512_000, max_hits: int = 200)
         dirnames[:] = sorted(d for d in dirnames if d not in SCAN_SKIP_DIRS)
         for fname in sorted(filenames):
             low = fname.lower()
-            if (low.startswith((".env", "secrets", "secret.", "secret_"))
+            if (low.startswith((".env", "secrets", "secret.", "secret_", "secret-"))
                     or ".env." in low
                     or low in SCAN_SKIP_NAMES
                     or low.endswith(".min.js")
