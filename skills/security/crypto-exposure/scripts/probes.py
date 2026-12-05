@@ -1,7 +1,9 @@
 """Thin I/O adapters: run read-only commands and return raw facts for rules.py.
 
-Nothing here writes a file, prints a secret or opens a private key: key types come
-from `ssh-keygen -l` on public keys and `ssh-add -l`; secret files are only stat()ed.
+Nothing here writes a file, prints a secret or reads private key bodies: key types
+come from `ssh-keygen -l` on public keys and `ssh-add -l`; orphan private-key detection
+checks at most the 80-byte PEM header line of extensionless files with no .pub sibling;
+secret files are only stat()ed.
 """
 from __future__ import annotations
 
@@ -11,6 +13,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -20,21 +23,37 @@ HOME = Path(os.environ.get("HOME", str(Path.home())))
 
 # Files that hold long-lived credentials, and the host each one is sent to.
 SECRET_FILES = [
-    (".config/gh/hosts.yml", "GitHub CLI token", "api.github.com"),
+    (".config/gh/hosts.yml", "GitHub CLI token (or Keychain reference)", "api.github.com"),
     (".git-credentials", "git HTTPS credentials", "github.com"),
     (".netrc", "netrc credentials", ""),
     (".npmrc", "npm token (if it holds _authToken)", "registry.npmjs.org"),
     (".fly/config.yml", "Fly.io token", "api.machines.dev"),
-    (".aws/credentials", "AWS keys (SigV4: the secret key itself never crosses the network)", ""),
+    (".aws/credentials", "AWS keys (SigV4: secret key never crosses the wire; STS tokens do)", ""),
     (".config/gcloud/credentials.db", "Google Cloud credentials", "oauth2.googleapis.com"),
+    (".azure/msal_token_cache.json", "Azure CLI token cache", "management.azure.com"),
     (".kube/config", "Kubernetes credentials", ""),
     (".docker/config.json", "Docker registry credentials", ""),
     (".cargo/credentials.toml", "crates.io token", "crates.io"),
     (".pypirc", "PyPI token", "upload.pypi.org"),
+    (".gem/credentials", "RubyGems token", "rubygems.org"),
     (".config/stripe/config.toml", "Stripe CLI key", "api.stripe.com"),
     (".sentryclirc", "Sentry token", "sentry.io"),
     ("Library/Application Support/com.vercel.cli/auth.json", "Vercel token", "api.vercel.com"),
     (".local/share/com.vercel.cli/auth.json", "Vercel token", "api.vercel.com"),
+    (".claude/.credentials.json", "Claude Code credentials", "api.anthropic.com"),
+    (".codex/auth.json", "Codex CLI credentials", "api.openai.com"),
+    (".config/supabase/access-token", "Supabase CLI token", "api.supabase.com"),
+    (".wrangler/config/default.toml", "Cloudflare Wrangler token", "api.cloudflare.com"),
+    ("Library/Preferences/.wrangler/config/default.toml", "Cloudflare Wrangler token", "api.cloudflare.com"),
+    (".config/doctl/config.yaml", "DigitalOcean CLI token", "api.digitalocean.com"),
+    (".config/hcloud/cli.toml", "Hetzner Cloud CLI token", "api.hetzner.cloud"),
+    (".config/glab-cli/config.yml", "GitLab CLI token", "gitlab.com"),
+    (".terraform.d/credentials.tfrc.json", "Terraform Cloud token", "app.terraform.io"),
+    (".expo/state.json", "Expo / EAS session token", "api.expo.dev"),
+    (".config/railway/config.json", "Railway CLI token", "backboard.railway.com"),
+    (".vault-token", "HashiCorp Vault token", ""),
+    (".pgpass", "PostgreSQL passwords", ""),
+    (".my.cnf", "MySQL credentials", ""),
 ]
 
 WALLET_DIRS = [
@@ -42,6 +61,9 @@ WALLET_DIRS = [
     "Library/Application Support/Ledger Live", ".config/Ledger Live",
     "Library/Application Support/Exodus", ".config/Exodus",
     "Library/Application Support/@trezor/suite-desktop",
+    ".config/solana/id.json", ".foundry/keystores",
+    ".ethereum/keystore", "Library/Ethereum/keystore",
+    ".walletwasabi", "Library/Application Support/Frame", "Monero",
 ]
 
 OPENSSL_CANDIDATES = [
@@ -49,6 +71,17 @@ OPENSSL_CANDIDATES = [
     "/usr/local/opt/openssl@3/bin/openssl", "/usr/local/bin/openssl", "/usr/bin/openssl",
 ]
 
+SCAN_SKIP_DIRS = {
+    ".git", ".hg", ".svn", "node_modules", "vendor", "dist", "build", ".next",
+    "target", "__pycache__", ".venv", "venv", ".tox", ".mypy_cache", ".pytest_cache",
+}
+SCAN_SKIP_EXTS = {
+    ".lock", ".pem", ".key", ".p12", ".pfx", ".jks", ".crt", ".cer", ".der",
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".svg", ".pdf", ".zip",
+    ".gz", ".tar", ".zst", ".woff", ".woff2", ".ttf", ".otf", ".mp4", ".mov",
+    ".pyc", ".pyo", ".so", ".dylib", ".dll", ".exe", ".wasm", ".bin",
+}
+SCAN_SKIP_NAMES = {"id_ed25519", "id_ecdsa", "id_rsa", "id_dsa", "id_mldsa44_ed25519"}
 
 # Run from / so project pins (go.mod toolchain, .nvmrc, volta) never trigger a download.
 SAFE_ENV = {**os.environ, "GOTOOLCHAIN": "local"}
@@ -69,8 +102,12 @@ def ssh_version() -> str:
     return (err or out).strip()
 
 
+def ssh_config_text() -> str:
+    return read_small(str(HOME / ".ssh" / "config"))
+
+
 def ssh_effective(host: str) -> dict:
-    rc, out, _ = run(["ssh", "-G", host])
+    rc, out, _ = run(["ssh", "-G", "--", host])
     conf = {}
     for line in out.splitlines():
         k, _, v = line.partition(" ")
@@ -88,6 +125,17 @@ def tailscale_version() -> str:
         return ""
     _, out, _ = run(["tailscale", "version"], timeout=5)
     return out.splitlines()[0].strip() if out.strip() else ""
+
+
+def age_versions() -> list:
+    found = []
+    for tool in ("age", "rage"):
+        if shutil.which(tool):
+            _, out, err = run([tool, "--version"], timeout=5)
+            line = (out or err).splitlines()
+            if line:
+                found.append((tool, line[0].strip()))
+    return found
 
 
 def read_small(path: str) -> str:
@@ -114,19 +162,25 @@ def ssh_dir_keys(ssh_dir: Path) -> tuple:
     if not ssh_dir.is_dir():
         return found, orphans
     for p in sorted(ssh_dir.iterdir()):
-        if p.suffix == ".pub" or p.name == "authorized_keys":
+        if p.suffix == ".pub" or p.name in ("authorized_keys", "authorized_keys2"):
             _, out, _ = run(["ssh-keygen", "-lf", str(p)])
-            label = p.name if p.name != "authorized_keys" else "authorized_keys (who can log in here)"
-            found += [(label, t, bits) for bits, _, t in parse_keygen_lines(out)]
+            for bits, comment, t in parse_keygen_lines(out):
+                if p.name in ("authorized_keys", "authorized_keys2"):
+                    tag = comment if comment and comment not in ("no comment", p.name) else "who can log in here"
+                    label = f"{p.name} ({tag})"
+                else:
+                    label = p.name
+                found.append((label, t, bits))
         elif p.is_file() and not p.name.startswith(("known_hosts", "config", ".")):
-            head = read_small_head(p)
-            if "PRIVATE KEY" in head and not p.with_name(p.name + ".pub").exists():
+            if p.with_name(p.name + ".pub").exists():
+                continue  # Never even open private keys that have a .pub sibling
+            if "PRIVATE KEY" in read_small_head(p):
                 orphans.append(p.name)
     return found, orphans
 
 
 def read_small_head(p: Path) -> str:
-    """First line only, to recognise a private key file without reading the key."""
+    """First line only (at most 80 bytes), to recognise an orphan private key without reading the key body."""
     try:
         with p.open("r", errors="replace") as f:
             return f.readline(80)
@@ -140,9 +194,26 @@ def agent_keys() -> list:
 
 
 def git_signing() -> tuple:
+    """Returns (format, signingkey, parsed_ssh_key_or_None)."""
     _, fmt, _ = run(["git", "config", "--global", "--get", "gpg.format"])
     _, key, _ = run(["git", "config", "--global", "--get", "user.signingkey"])
-    return fmt.strip(), key.strip()
+    fmt, key = fmt.strip(), key.strip()
+    parsed_ssh = None
+    if fmt == "ssh" and key:
+        if key.startswith("key::"):
+            _, out, _ = run(["ssh-keygen", "-lf", "-"], stdin_text=key[5:].strip() + "\n", timeout=5)
+            parsed = parse_keygen_lines(out)
+            if parsed:
+                parsed_ssh = (parsed[0][2], parsed[0][0])
+        else:
+            p = Path(os.path.expanduser(key))
+            pub = p if p.suffix == ".pub" else p.with_name(p.name + ".pub")
+            if pub.is_file():
+                _, out, _ = run(["ssh-keygen", "-lf", str(pub)], timeout=5)
+                parsed = parse_keygen_lines(out)
+                if parsed:
+                    parsed_ssh = (parsed[0][2], parsed[0][0])
+    return fmt, key, parsed_ssh
 
 
 def gpg_secret_keys() -> str:
@@ -178,7 +249,7 @@ def pq_openssl() -> str:
 
 def tls_libs() -> list:
     libs = [(f"openssl ({p})", v) for p, v in find_openssl()]
-    libs.append(("python ssl", ssl.OPENSSL_VERSION))
+    libs.append((f"python ssl ({sys.executable})", ssl.OPENSSL_VERSION))
     if shutil.which("node"):
         _, out, _ = run(["node", "-p", "process.versions.openssl"], timeout=10)
         if out.strip():
@@ -194,24 +265,36 @@ def tls_libs() -> list:
 
 
 def go_version() -> str:
-    """Read GOROOT/VERSION next to the go binary instead of running go (which may download)."""
+    """Read GOROOT/VERSION next to the go binary first; fall back to `go version` with GOTOOLCHAIN=local."""
     go = shutil.which("go")
     if not go:
         return ""
     root = Path(os.path.realpath(go)).parent.parent
     first = read_small(str(root / "VERSION")).splitlines()
-    return first[0].strip() if first else "go (version not read: shim or custom layout)"
+    if first:
+        return first[0].strip()
+    rc, out, _ = run([go, "version"], timeout=5)
+    return out.strip() if rc == 0 and out.strip() else "go (version not read)"
+
+
+def tls_pq_group(host: str, openssl: str, port: int = 443):
+    """Return the negotiated PQ TLS 1.3 group name (e.g. 'X25519MLKEM768', 'SecP384r1MLKEM1024'),
+    '' when the server is reachable over TLS but refused all ML-KEM groups,
+    or None when no TLS connection succeeded (offline, proxy, DNS)."""
+    base = [openssl, "s_client", "-connect", f"{host}:{port}", "-servername", host]
+    groups = ":".join(rules.PQ_TLS_GROUPS)
+    rc, out, _ = run(base + ["-tls1_3", "-groups", groups], timeout=15)
+    negotiated = rules.parse_negotiated_tls_group(out)
+    if negotiated and "MLKEM" in negotiated.upper():
+        return negotiated
+    rc, out, _ = run(base, timeout=15)
+    return "" if ("BEGIN CERTIFICATE" in out or "Server certificate" in out) else None
 
 
 def tls_pq(host: str, openssl: str, port: int = 443):
-    """True: the server negotiated X25519MLKEM768. False: it is reachable but refused it.
-    None: no TLS connection at all (offline, proxy, DNS), which says nothing about the server."""
-    base = [openssl, "s_client", "-connect", f"{host}:{port}", "-servername", host]
-    rc, out, _ = run(base + ["-tls1_3", "-groups", "X25519MLKEM768"], timeout=15)
-    if "Negotiated TLS1.3 group: X25519MLKEM768" in out:
-        return True
-    rc, out, _ = run(base, timeout=15)
-    return False if "BEGIN CERTIFICATE" in out or "Server certificate" in out else None
+    """True: the server negotiated an ML-KEM TLS 1.3 group. False: reachable but classical. None: unreachable."""
+    g = tls_pq_group(host, openssl, port)
+    return None if g is None else bool(g)
 
 
 def tls_chain(host: str, openssl: str, port: int = 443) -> list:
@@ -237,7 +320,7 @@ def ssh_probe(host: str, kex: str = "") -> str:
            "-o", "RequestTTY=no", "-o", "PermitLocalCommand=no"]
     if kex:
         cmd += ["-o", f"KexAlgorithms={kex}"]
-    _, out, err = run(cmd + [host, "true"], timeout=20)
+    _, out, err = run(cmd + ["--", host, "true"], timeout=20)
     return out + err
 
 
@@ -262,10 +345,46 @@ def wallets() -> list:
     return [rel for rel in WALLET_DIRS if (HOME / rel).exists()]
 
 
+def _sshd_binary() -> str:
+    return shutil.which("sshd") or ("/usr/sbin/sshd" if os.path.isfile("/usr/sbin/sshd") else "")
+
+
+def sshd_effective_kex() -> list:
+    """Read sshd's effective KexAlgorithms via `sshd -G` (no root needed on OpenSSH 9.3+)."""
+    binary = _sshd_binary()
+    if not binary:
+        return []
+    rc, out, _ = run([binary, "-G"], timeout=5)
+    if rc != 0:
+        return []
+    for line in out.splitlines():
+        k, _, v = line.partition(" ")
+        if k.lower() == "kexalgorithms":
+            return [x for x in v.strip().split(",") if x]
+    return []
+
+
+def sshd_host_keys() -> list:
+    """Inspect public parts of /etc/ssh/ssh_host_*.pub (world-readable)."""
+    ssh_etc = Path("/etc/ssh")
+    if not ssh_etc.is_dir():
+        return []
+    found = []
+    for p in sorted(ssh_etc.glob("ssh_host_*_key.pub")):
+        _, out, _ = run(["ssh-keygen", "-lf", str(p)], timeout=5)
+        for bits, _, t in parse_keygen_lines(out):
+            found.append((p.name, t, bits))
+    return found
+
+
 def sshd_listening() -> bool:
-    """An ssh server runs here: Remote Login on macOS, an sshd process, or port 22 open locally."""
+    """An ssh server runs here: Remote Login on macOS, systemd ssh socket/service, sshd process, or port 22."""
     if platform.system() == "Darwin" and run(["launchctl", "print", "system/com.openssh.sshd"], timeout=5)[0] == 0:
         return True
+    if platform.system() == "Linux" and shutil.which("systemctl"):
+        for unit in ("ssh.socket", "ssh.service", "sshd.service"):
+            if run(["systemctl", "is-active", "--quiet", unit], timeout=5)[0] == 0:
+                return True
     if shutil.which("pgrep") and run(["pgrep", "-x", "sshd"], timeout=5)[0] == 0:
         return True
     for addr in ("127.0.0.1", "::1"):
@@ -275,3 +394,36 @@ def sshd_listening() -> bool:
         except OSError:
             pass
     return False
+
+
+def scan_project(root: Path, max_file_bytes: int = 512_000, max_hits: int = 200) -> tuple:
+    """Walk a project directory and return (hits, truncated) where each hit is
+    (relpath, lineno, category, matched_token). Never reads .env/key files and never returns full lines."""
+    hits = []
+    truncated = False
+    root = root.resolve()
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SCAN_SKIP_DIRS)
+        for fname in sorted(filenames):
+            low = fname.lower()
+            if (low.startswith((".env", "secrets"))
+                    or low in SCAN_SKIP_NAMES
+                    or low.endswith(".min.js")
+                    or Path(low).suffix in SCAN_SKIP_EXTS):
+                continue
+            p = Path(dirpath) / fname
+            try:
+                if not p.is_file() or p.is_symlink() or p.stat().st_size > max_file_bytes:
+                    continue
+                raw = p.read_bytes()
+            except OSError:
+                continue
+            if b"\x00" in raw[:4096]:
+                continue  # binary file
+            rel = str(p.relative_to(root))
+            for lineno, line in enumerate(raw.decode("utf-8", errors="replace").splitlines(), 1):
+                for category, token in rules.scan_line(line):
+                    hits.append((rel, lineno, category, token))
+                    if len(hits) >= max_hits:
+                        return hits, True
+    return hits, truncated

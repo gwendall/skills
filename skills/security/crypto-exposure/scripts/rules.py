@@ -13,11 +13,38 @@ PQ_KEX = (
     "sntrup761x25519-sha512",
     "sntrup761x25519-sha512@openssh.com",
 )
+PQ_TLS_GROUPS = (
+    "X25519MLKEM768",
+    "SecP384r1MLKEM1024",
+    "SecP256r1MLKEM768",
+    "MLKEM1024",
+    "MLKEM768",
+)
 PQ_SIG = ("ssh-mldsa44-ed25519",)
 CHROME_P256_CA_DATE = "2027-03-15"
 # The order of SKILL.md's plan: the summary lists fixes in this order, not in the order found.
 FIX_ORDER = ("ssh-client-kex", "update", "tls-clients", "vpn", "secrets", "sshd", "servers", "certs",
              "keys", "hybrid-keys", "gpg", "projects", "wallets", "watch")
+
+# Safe, token-only patterns for project scanning (never print full lines).
+SCAN_PATTERNS = (
+    ("curve-256", re.compile(
+        r"@noble/(?:curves|ed25519)|noble/curves|"
+        r"(?<!mldsa44-)(?<!mldsa65-)(?<!mldsa87-)(?<!\+)"
+        r"\b(?:ed25519-dalek|ES256K?|EdDSA|Ed25519|secp256k1|secp256r1|prime256v1|P-256|X25519|curve25519|"
+        r"tweetnacl|libsodium|pynacl|elliptic\.P256|ecdh\.P256|ecdh\.X25519)\b",
+        re.IGNORECASE,
+    )),
+    ("tls-pinning", re.compile(
+        r"\b(?:CurvePreferences|ecdhCurve|set_ecdh_curve|ssl_ecdh_curve)\b|SSLOpenSSLConfCmd\s+Curves",
+    )),
+    ("age-x25519", re.compile(r"\bage1(?!pq1)[0-9a-z]{58}\b")),
+    ("pairing", re.compile(r"\b(?:BLS12[-_]?381|BN254|alt_bn128|bn256)\b", re.IGNORECASE)),
+    ("legacy-dh-dsa", re.compile(
+        r"\b(?:modp1024|modp1536|modp2048|diffie-hellman-group1-sha1|diffie-hellman-group14-sha1)\b",
+        re.IGNORECASE,
+    )),
+)
 
 
 class Finding(NamedTuple):
@@ -50,14 +77,45 @@ def openssh_findings(version: Optional[tuple]) -> list:
 
 def suggest_kex_line(supported: list) -> str:
     """The ~/.ssh/config line to add, built only from names this ssh knows (`ssh -Q kex`).
-    An unknown name makes ssh before 9.9 refuse to start, so never suggest one."""
-    if "mlkem768x25519-sha256" in supported:
-        names = ["mlkem768x25519-sha256"] + (["sntrup761x25519-sha512"] if "sntrup761x25519-sha512" in supported else [])
-    elif "sntrup761x25519-sha512@openssh.com" in supported:
-        names = ["sntrup761x25519-sha512@openssh.com"]
-    else:
+    An unknown name makes ssh before 9.9 refuse to start, so never suggest one.
+    Keep sntrup761x25519-sha512@openssh.com when supported so 9.0-9.8 servers still get PQ."""
+    names = [k for k in PQ_KEX if k in supported]
+    if not names:
         return ""
     return "KexAlgorithms ^" + ",".join(names)
+
+
+def ssh_config_findings(text: str) -> tuple:
+    """Scan ~/.ssh/config (read-only) for Match exec and custom KexAlgorithms lines.
+    Returns (has_match_exec, findings)."""
+    has_match_exec = False
+    legacy_kex_hosts = []
+    current_host = "*"
+    for raw in (text or "").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if re.match(r"(?i)^Match\b.*\bexec\b", line):
+            has_match_exec = True
+        m_host = re.match(r"(?i)^Host\s+(.+)", line)
+        if m_host:
+            current_host = m_host.group(1).strip()
+            continue
+        m_kex = re.match(r"(?i)^KexAlgorithms\s+(\S+)", line)
+        if m_kex:
+            val = m_kex.group(1)
+            head = val.lstrip("^+-").split(",")[0]
+            if current_host != "*" and head not in PQ_KEX:
+                legacy_kex_hosts.append(f"{current_host} ({val})")
+    out = []
+    if has_match_exec:
+        out.append(Finding("CHECK", "~/.ssh/config contains 'Match exec': read it before running 'ssh -G' "
+                           "(skipped automatic ssh -G; pass --allow-match-exec once inspected)", "ssh-client-kex"))
+    if legacy_kex_hosts:
+        out.append(Finding("INFO", "~/.ssh/config has per-host KexAlgorithms ("
+                           + ", ".join(legacy_kex_hosts[:3])
+                           + "): keep legacy host blocks above 'Host *' so they are not shadowed", "ssh-client-kex"))
+    return has_match_exec, out
 
 
 def ssh_client_kex_finding(kex: list, supported: list = None) -> Finding:
@@ -74,6 +132,33 @@ def ssh_client_kex_finding(kex: list, supported: list = None) -> Finding:
     return Finding("ACT", "ssh client offers no post-quantum key exchange", "update")
 
 
+def sshd_findings(listening: bool, effective_kex: list = None, host_keys: list = None) -> list:
+    """Evaluate local sshd posture when running, including effective KexAlgorithms from `sshd -G`."""
+    if not listening:
+        return [Finding("OK", "no SSH server detected on this machine")]
+    out = []
+    kex = [k for k in (effective_kex or []) if k]
+    if kex:
+        classical = [k for k in kex if k not in PQ_KEX]
+        if not classical:
+            out.append(Finding("OK", "sshd enforces post-quantum key exchange only (" + ", ".join(kex) + ")"))
+        else:
+            out.append(Finding("CHECK", f"sshd is active and still accepts classical key exchange (first: {kex[0]}); "
+                               "once every client is ready, set a strict server list", "sshd"))
+    else:
+        out.append(Finding("CHECK", "SSH server is active here: the client's order decides the key exchange, "
+                           "so a strict server list is the only server-side lever", "sshd"))
+    if host_keys:
+        has_hybrid = any("MLDSA" in t.upper() for _, t, _ in host_keys)
+        if has_hybrid:
+            out.append(Finding("OK", "sshd has a hybrid post-quantum host key"))
+        else:
+            summary = ", ".join(f"{t} {bits}" if bits else t for _, t, bits in host_keys)
+            out.append(Finding("INFO", f"sshd host keys: {summary} (no hybrid host key yet; needs OpenSSH 10.6+)",
+                               "hybrid-keys"))
+    return out
+
+
 def tailscale_finding(version: str) -> Finding:
     m = re.match(r"\s*(\d+)\.(\d+)", version or "")
     if not m:
@@ -83,6 +168,19 @@ def tailscale_finding(version: str) -> Finding:
         return Finding("OK", f"tailscale {v[0]}.{v[1]}: ML-KEM on top of WireGuard with peers on 1.106+ "
                        "(control plane still classical)")
     return Finding("ACT", f"tailscale {v[0]}.{v[1]}: post-quantum tunnels need 1.106+ on both peers", "vpn")
+
+
+def age_finding(tool: str, version: str) -> Finding:
+    """age 1.4.0+ and rage 1.3.0+ default to ML-KEM-768+X25519 hybrid keys."""
+    m = re.search(r"(\d+)\.(\d+)", version or "")
+    if not m:
+        return Finding("INFO", f"{tool}: {version or 'unknown'}")
+    v = (int(m.group(1)), int(m.group(2)))
+    floor = (1, 3) if tool == "rage" else (1, 4)
+    if v >= floor:
+        return Finding("OK", f"{tool} {v[0]}.{v[1]}: post-quantum ML-KEM hybrid by default")
+    return Finding("CHECK", f"{tool} {v[0]}.{v[1]}: defaults to classical X25519 (upgrade to "
+                   f"{tool} {floor[0]}.{floor[1]}+ for ML-KEM hybrid)", "gpg")
 
 
 def crypto_conf_finding(text: str, effective_first: str = "") -> Optional[Finding]:
@@ -105,67 +203,88 @@ def crypto_conf_finding(text: str, effective_first: str = "") -> Optional[Findin
     return None
 
 
-def key_finding(label: str, keytype: str, bits: int) -> Finding:
+def key_finding(label: str, keytype: str, bits: int, fix: str = "keys") -> Finding:
     """keytype as ssh-keygen -l prints it (ED25519, ECDSA, RSA, ...) or an ssh key prefix."""
     t = keytype.upper().replace("SSH-", "")
+    is_sk = "-SK" in t or t.startswith("SK-") or "WEBAUTHN-SK" in t
     m = re.search(r"NISTP(\d+)", t)
     if m and not bits:
         bits = int(m.group(1))
     if "MLDSA" in t:
         return Finding("OK", f"{label}: hybrid post-quantum key ({keytype})")
     if t.startswith("DSA") or t == "DSS":
-        return Finding("ACT", f"{label}: DSA key, broken by any measure", "keys")
+        return Finding("ACT", f"{label}: DSA key, broken by any measure", fix)
     if "ED25519" in t:
-        return Finding("CHECK", f"{label}: Ed25519 (256-bit curve, in the flagged family)", "keys")
+        if is_sk:
+            return Finding("CHECK", f"{label}: Ed25519-SK hardware FIDO key (256-bit curve, resists theft/phishing: "
+                           "do not downgrade to a software key lightly)", fix)
+        return Finding("CHECK", f"{label}: Ed25519 (256-bit curve, in the flagged family)", fix)
     if "ECDSA" in t or "NISTP" in t:
         if bits and bits >= 384:
             return Finding("OK", f"{label}: ECDSA P-{bits} (acceptable as an interim)")
-        return Finding("CHECK", f"{label}: ECDSA P-256 (256-bit curve, in the flagged family)", "keys")
+        if is_sk:
+            return Finding("CHECK", f"{label}: ECDSA-SK P-256 hardware FIDO key (256-bit curve, resists theft/phishing: "
+                           "do not downgrade to a software key lightly)", fix)
+        return Finding("CHECK", f"{label}: ECDSA P-256 (256-bit curve, in the flagged family)", fix)
     if "RSA" in t:
         if bits and bits < 2048:
-            return Finding("ACT", f"{label}: RSA {bits}, too short", "keys")
+            return Finding("ACT", f"{label}: RSA {bits}, too short", fix)
         if bits and bits < 3072:
-            return Finding("CHECK", f"{label}: RSA {bits} (3072+ is the interim floor)", "keys")
+            return Finding("CHECK", f"{label}: RSA {bits} (3072+ is the interim floor)", fix)
         return Finding("OK", f"{label}: RSA {bits or '?'} (acceptable as an interim)")
     return Finding("INFO", f"{label}: {keytype} {bits or ''}".rstrip())
 
 
-GPG_ALGOS = {"1": "RSA", "8": "Kyber", "16": "ElGamal", "17": "DSA", "18": "ECDH", "19": "ECDSA", "22": "EdDSA"}
+GPG_ALGOS = {
+    "1": "RSA", "8": "Kyber", "16": "ElGamal", "17": "DSA",
+    "18": "ECDH", "19": "ECDSA", "22": "EdDSA",
+    "25": "X25519", "26": "X448", "27": "Ed25519", "28": "Ed448",
+    "30": "ML-KEM-768+X25519", "31": "ML-KEM-1024+X448",
+    "35": "ML-DSA-65+Ed25519", "36": "ML-DSA-87+Ed448",
+}
+GPG_INACTIVE = {"e": "expired", "r": "revoked", "d": "disabled"}
 
 
 def parse_gpg_colons(text: str) -> list:
-    """`gpg --list-secret-keys --with-colons` -> [(kind, algo, bits, curve)] for sec and ssb lines."""
+    """`gpg --list-secret-keys --with-colons` -> [(kind, algo, bits, curve, validity)] for sec and ssb lines."""
     keys = []
     for line in (text or "").splitlines():
         f = line.split(":")
         if f[0] in ("sec", "ssb") and len(f) > 3:
+            validity = f[1] if len(f) > 1 else ""
             curve = f[16] if len(f) > 16 else ""
-            keys.append((f[0], GPG_ALGOS.get(f[3], f[3]), int(f[2] or 0), curve))
+            keys.append((f[0], GPG_ALGOS.get(f[3], f[3]), int(f[2] or 0), curve, validity))
     return keys
 
 
-def gpg_finding(kind: str, algo: str, bits: int, curve: str) -> Finding:
+def gpg_finding(kind: str, algo: str, bits: int, curve: str, validity: str = "") -> Finding:
     label = "gpg " + ("primary" if kind == "sec" else "subkey")
+    if validity in GPG_INACTIVE:
+        return Finding("INFO", f"{label}: {algo} {curve or bits or ''} ({GPG_INACTIVE[validity]}, inactive)".strip())
     c = (curve or "").lower()
-    if algo == "Kyber" or "kyber" in c or c.startswith("ky"):
-        return Finding("OK", f"{label}: post-quantum composite encryption ({curve or algo})")
+    if algo == "Kyber" or algo.startswith(("ML-KEM", "ML-DSA")) or "kyber" in c or c.startswith("ky"):
+        return Finding("OK", f"{label}: post-quantum composite ({curve or algo})")
     if algo == "RSA":
-        return key_finding(label, "RSA", bits)
+        return key_finding(label, "RSA", bits, fix="gpg")
     if algo == "DSA":
         return Finding("ACT", f"{label}: DSA, broken by any measure", "gpg")
-    if algo in ("EdDSA", "ECDH", "ECDSA"):
+    if algo in ("EdDSA", "ECDH", "ECDSA", "X25519", "X448", "Ed25519", "Ed448"):
         if c in ("nistp384", "nistp521"):
             return Finding("OK", f"{label}: {algo} {curve} (acceptable as an interim)")
-        return Finding("CHECK", f"{label}: {algo} {curve or '?'} (a curve other than P-384/P-521: on the NSA's "
+        detail = curve or algo
+        return Finding("CHECK", f"{label}: {algo} {detail} (a curve other than P-384/P-521: on the NSA's "
                        "flag list)", "gpg")
     return Finding("CHECK", f"{label}: {algo} {bits}", "gpg")
 
 
 def tls_lib_finding(name: str, version: str) -> Finding:
-    """Does this TLS library offer X25519MLKEM768? OpenSSL 3.5+ does by default; LibreSSL does not."""
+    """Does this TLS library offer X25519MLKEM768? OpenSSL 3.5+ and GnuTLS 3.8.9+ do; LibreSSL/SecureTransport do not."""
     v = version or ""
     if "BoringSSL" in v:
         return Finding("INFO", f"{name}: {v} (X25519MLKEM768 depends on the build)")
+    if "SecureTransport" in v:
+        return Finding("CHECK", f"{name}: {v} (deprecated, never offers ML-KEM: clients using it stay classical)",
+                       "tls-clients")
     if "LibreSSL" in v:
         return Finding("CHECK", f"{name}: {v} (no ML-KEM hybrid here: clients using it stay classical)", "tls-clients")
     m = re.search(r"OpenSSL (\d+)\.(\d+)", v)
@@ -173,6 +292,11 @@ def tls_lib_finding(name: str, version: str) -> Finding:
         return Finding("OK", f"{name}: {v} (offers X25519MLKEM768)")
     if m:
         return Finding("CHECK", f"{name}: {v} (no ML-KEM before 3.5: clients using it stay classical)", "tls-clients")
+    gm = re.search(r"GnuTLS (\d+)\.(\d+)\.(\d+)", v)
+    if gm:
+        if (int(gm.group(1)), int(gm.group(2)), int(gm.group(3))) >= (3, 8, 9):
+            return Finding("OK", f"{name}: {v} (supports ML-KEM hybrid)")
+        return Finding("CHECK", f"{name}: {v} (no ML-KEM before GnuTLS 3.8.9)", "tls-clients")
     return Finding("INFO", f"{name}: {v or 'unknown'}")
 
 
@@ -183,6 +307,28 @@ def go_finding(version: str) -> Finding:
     if (int(m.group(1)), int(m.group(2))) >= (1, 24):
         return Finding("OK", f"go {m.group(1)}.{m.group(2)} (crypto/tls offers X25519MLKEM768)")
     return Finding("ACT", f"go {m.group(1)}.{m.group(2)} (X25519MLKEM768 by default needs 1.24+)", "tls-clients")
+
+
+def parse_host_port(spec: str, default_port: int = 443) -> tuple:
+    """'https://api.example.com:8443/v1' -> ('api.example.com', 8443); '[::1]:8443' -> ('::1', 8443)."""
+    s = (spec or "").strip()
+    s = re.sub(r"^https?://", "", s, flags=re.IGNORECASE)
+    s = s.split("/", 1)[0]
+    if s.startswith("["):
+        m = re.match(r"^\[([^\]]+)\](?::(\d+))?$", s)
+        if m:
+            return m.group(1), int(m.group(2)) if m.group(2) else default_port
+    if s.count(":") == 1:
+        host, port_s = s.rsplit(":", 1)
+        if port_s.isdigit():
+            return host, int(port_s)
+    return s, default_port
+
+
+def parse_negotiated_tls_group(output: str) -> str:
+    """`openssl s_client` output -> negotiated TLS 1.3 group name, or ''."""
+    m = re.search(r"Negotiated TLS1\.3 group:\s*(\S+)", output or "")
+    return m.group(1) if m else ""
 
 
 def parse_ssh_kex_line(verbose: str) -> tuple:
@@ -228,6 +374,12 @@ def parse_x509_text(text: str) -> tuple:
     if alg == "rsaEncryption":
         bits = re.search(r"Public-Key: \((\d+) bit\)", t)
         return ("RSA", int(bits.group(1)) if bits else 0)
+    if alg.upper() in ("ED25519", "ID-ED25519"):
+        return ("ED25519", 256)
+    if alg.upper() in ("ED448", "ID-ED448"):
+        return ("ED448", 448)
+    if "ML-DSA" in alg.upper():
+        return (alg, "")
     return (alg, "")
 
 
@@ -238,14 +390,32 @@ def chain_findings(host: str, chain: list) -> list:
         return [Finding("CHECK", f"{host}: no certificate chain read", "certs")]
     for i, (cn, alg, size) in enumerate(chain):
         p256 = alg == "EC" and str(size) in ("P-256", "prime256v1", "256")
+        ed25519 = alg.upper() == "ED25519"
         if p256 and i > 0:
-            out.append(Finding("ACT", f"{host}: CA '{cn}' uses a P-256 key; Chrome plans to stop trusting "
+            out.append(Finding("ACT", f"{host}: CA '{cn}' uses a P-256 key; Chrome and Edge plan to stop trusting "
                                f"such chains on {CHROME_P256_CA_DATE}", "certs"))
-        elif p256:
-            out.append(Finding("INFO", f"{host}: leaf key is P-256 (not covered by Chrome's rule, migration encouraged)", "certs"))
-    names = " > ".join(f"{cn} ({alg} {size})" for cn, alg, size in chain)
+        elif ed25519 and i > 0:
+            out.append(Finding("ACT", f"{host}: CA '{cn}' uses Ed25519 (on the NSA's flag list)", "certs"))
+        elif p256 or ed25519:
+            curve = "P-256" if p256 else "Ed25519"
+            out.append(Finding("INFO", f"{host}: leaf key is {curve} (not covered by Chrome's CA rule, "
+                               "migration encouraged)", "certs"))
+        elif alg == "RSA" and i > 0 and isinstance(size, int) and 0 < size < 3072:
+            level = "ACT" if size < 2048 else "INFO"
+            out.append(Finding(level, f"{host}: CA '{cn}' uses RSA {size} (NSA interim floor for roots is 3072+)",
+                               "certs"))
+    names = " > ".join(f"{cn} ({alg} {size})".replace(" )", ")") for cn, alg, size in chain)
     if len(chain) == 1:
         out.append(Finding("CHECK", f"{host}: the server sent no intermediate, so the CA key was not seen: {names}", "certs"))
     elif not any(f.level == "ACT" for f in out):
-        out.append(Finding("OK", f"{host}: no P-256 CA in the chain sent: {names}"))
+        out.append(Finding("OK", f"{host}: no P-256 or Ed25519 CA in the chain sent: {names}"))
     return out
+
+
+def scan_line(line: str) -> list:
+    """Return [(category, matched_token)] for a line of source code; never returns the full line."""
+    hits = []
+    for category, pattern in SCAN_PATTERNS:
+        for m in pattern.finditer(line):
+            hits.append((category, m.group(0)))
+    return hits

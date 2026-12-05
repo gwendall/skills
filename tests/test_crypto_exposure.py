@@ -20,7 +20,8 @@ Ciphers ^aes128-gcm@openssh.com,aes256-gcm@openssh.com
 KexAlgorithms ^ecdh-sha2-nistp256
 MACs ^hmac-sha2-256-etm@openssh.com,hmac-sha2-256
 """
-DEFAULT_KEX = ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "curve25519-sha256", "ecdh-sha2-nistp256"]
+DEFAULT_KEX = ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com",
+               "curve25519-sha256", "ecdh-sha2-nistp256"]
 
 
 def cli(*args, env=None):
@@ -54,18 +55,48 @@ class SshClientRules(unittest.TestCase):
         self.assertEqual(rules.ssh_client_kex_finding(["curve25519-sha256"]).fix, "update")
         self.assertEqual(rules.ssh_client_kex_finding([]).level, "CHECK")
 
-    def test_suggested_line_uses_only_names_this_ssh_knows(self):
+    def test_suggested_line_uses_only_names_this_ssh_knows_and_keeps_9x_alias(self):
         # A name unknown to the client makes ssh before 9.9 refuse to start (readconf.c).
+        # Keeping sntrup761x25519-sha512@openssh.com on 9.9+ preserves PQ with 9.0-9.8 servers.
         v10 = ["curve25519-sha256", "sntrup761x25519-sha512@openssh.com", "sntrup761x25519-sha512",
                "mlkem768x25519-sha256", "ecdh-sha2-nistp256"]
         v96 = ["curve25519-sha256", "sntrup761x25519-sha512@openssh.com", "ecdh-sha2-nistp256"]
-        self.assertEqual(rules.suggest_kex_line(v10), "KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512")
+        self.assertEqual(
+            rules.suggest_kex_line(v10),
+            "KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com",
+        )
         self.assertEqual(rules.suggest_kex_line(v96), "KexAlgorithms ^sntrup761x25519-sha512@openssh.com")
         self.assertEqual(rules.suggest_kex_line(["curve25519-sha256"]), "")
         apple = ["ecdh-sha2-nistp256", "mlkem768x25519-sha256"]
-        self.assertIn("^mlkem768x25519-sha256,sntrup761x25519-sha512",
+        self.assertIn("^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com",
                       rules.ssh_client_kex_finding(apple, v10).text)
         self.assertNotIn("mlkem", rules.ssh_client_kex_finding(["ecdh-sha2-nistp256"] + v96, v96).text.split("Add")[1])
+
+    def test_ssh_config_detects_match_exec_and_legacy_host_kex(self):
+        cfg = """
+Host old-switch
+  KexAlgorithms +diffie-hellman-group14-sha1
+
+Match host *.corp exec "test -f /tmp/flag"
+  User admin
+"""
+        has_exec, findings = rules.ssh_config_findings(cfg)
+        self.assertTrue(has_exec)
+        self.assertTrue(any(f.level == "CHECK" and "Match exec" in f.text for f in findings))
+        self.assertTrue(any(f.level == "INFO" and "old-switch" in f.text for f in findings))
+        has_exec_clean, clean_findings = rules.ssh_config_findings("Host *\n  KexAlgorithms ^mlkem768x25519-sha256\n")
+        self.assertFalse(has_exec_clean)
+        self.assertEqual(clean_findings, [])
+
+    def test_sshd_findings_clears_when_strict_pq_configured(self):
+        self.assertEqual(rules.sshd_findings(False)[0].level, "OK")
+        strict = rules.sshd_findings(True, ["mlkem768x25519-sha256", "sntrup761x25519-sha512@openssh.com"],
+                                     [("ssh_host_mldsa44_ed25519_key.pub", "MLDSA44-ED25519", 0)])
+        self.assertEqual([f.level for f in strict], ["OK", "OK"])
+        mixed = rules.sshd_findings(True, ["ecdh-sha2-nistp256", "mlkem768x25519-sha256"],
+                                    [("ssh_host_ed25519_key.pub", "ED25519", 256)])
+        self.assertEqual([f.level for f in mixed], ["CHECK", "INFO"])
+        self.assertEqual(mixed[0].fix, "sshd")
 
     def test_openssh_thresholds(self):
         self.assertEqual(rules.parse_openssh_version("OpenSSH_10.3p1, LibreSSL 3.3.6"), (10, 3))
@@ -90,35 +121,51 @@ class SshClientRules(unittest.TestCase):
 
 
 class KeyRules(unittest.TestCase):
-    def test_key_types(self):
+    def test_key_types_and_hardware_sk_warning(self):
         cases = {
             ("ED25519", 256): "CHECK", ("ED25519-SK", 256): "CHECK", ("ECDSA", 256): "CHECK",
-            ("ecdsa-sha2-nistp384", 0): "OK", ("ECDSA", 521): "OK", ("RSA", 1024): "ACT",
-            ("RSA", 2048): "CHECK", ("RSA", 4096): "OK", ("DSA", 1024): "ACT",
+            ("ECDSA-SK", 256): "CHECK", ("ecdsa-sha2-nistp384", 0): "OK", ("ECDSA", 521): "OK",
+            ("RSA", 1024): "ACT", ("RSA", 2048): "CHECK", ("RSA", 4096): "OK", ("DSA", 1024): "ACT",
             ("ssh-mldsa44-ed25519", 0): "OK",
         }
         for (t, bits), level in cases.items():
             self.assertEqual(rules.key_finding("k", t, bits).level, level, (t, bits))
+        sk = rules.key_finding("yubi.pub", "ED25519-SK", 256)
+        self.assertIn("hardware FIDO", sk.text)
+        sk_ecdsa = rules.key_finding("yubi2.pub", "ECDSA-SK", 256)
+        self.assertIn("hardware FIDO", sk_ecdsa.text)
 
-    def test_gpg_colons(self):
-        # Shape copied from `gpg --list-secret-keys --with-colons` (GnuPG 2.5): curve in field 17.
+    def test_gpg_colons_validity_rfc9580_and_fix_anchor(self):
+        # Shape copied from `gpg --list-secret-keys --with-colons` (GnuPG 2.5): validity in field 2, curve in field 17.
         text = ("sec:u:255:22:AAAA:1700000000:1800000000::u:::scSC:::+::ed25519:::0:\n"
                 "ssb:u:255:18:BBBB:1700000000::::::e:::+::cv25519::\n"
-                "sec:u:3072:1:CCCC:1700000000:::u:::scESC:::+:::::0:\n")
+                "sec:u:2048:1:CCCC:1700000000:::u:::scESC:::+:::::0:\n"
+                "ssb:e:768:8:DDDD:1700000000:1700000001:::::e:::+::ky768_cv25519:8:\n"
+                "ssb:r:255:22:EEEE:1700000000::::::s:::+::ed25519::\n"
+                "ssb:u:768:30:FFFF:1700000000::::::e:::+::::\n")
         keys = rules.parse_gpg_colons(text)
-        self.assertEqual(keys[0], ("sec", "EdDSA", 255, "ed25519"))
-        self.assertEqual([rules.gpg_finding(*k).level for k in keys], ["CHECK", "CHECK", "OK"])
+        self.assertEqual(keys[0], ("sec", "EdDSA", 255, "ed25519", "u"))
+        findings = [rules.gpg_finding(*k) for k in keys]
+        self.assertEqual([f.level for f in findings], ["CHECK", "CHECK", "CHECK", "INFO", "INFO", "OK"])
+        # GPG RSA 2048 must point to fixes.md#gpg, not #keys (SSH)
+        self.assertEqual(findings[2].fix, "gpg")
+        self.assertIn("expired", findings[3].text)
+        self.assertIn("revoked", findings[4].text)
 
     def test_gpg_kyber_subkey_is_post_quantum(self):
         # Shape copied from GnuPG 2.5.24 after `--quick-add-key <fpr> kyber768_cv25519 encr`.
         keys = rules.parse_gpg_colons("ssb:u:768:8:959BF3F3CD2163F4:1796509765:1796596165:::::e:::+::ky768_cv25519:8:\n")
-        self.assertEqual(keys, [("ssb", "Kyber", 768, "ky768_cv25519")])
+        self.assertEqual(keys, [("ssb", "Kyber", 768, "ky768_cv25519", "u")])
         self.assertEqual(rules.gpg_finding(*keys[0]).level, "OK")
 
-    def test_tailscale_threshold(self):
+    def test_tailscale_and_age_thresholds(self):
         self.assertEqual(rules.tailscale_finding("1.106.2").level, "OK")
         self.assertEqual(rules.tailscale_finding("1.98.0").fix, "vpn")
         self.assertEqual(rules.tailscale_finding("").level, "INFO")
+        self.assertEqual(rules.age_finding("age", "v1.4.0").level, "OK")
+        self.assertEqual(rules.age_finding("age", "v1.2.1").level, "CHECK")
+        self.assertEqual(rules.age_finding("rage", "rage 1.3.0").level, "OK")
+        self.assertEqual(rules.age_finding("rage", "rage 0.11.1").level, "CHECK")
 
     def test_keygen_line_parsing(self):
         out = "256 SHA256:abc me@host (ED25519)\n3072 SHA256:def a comment with spaces (RSA)\n"
@@ -129,11 +176,14 @@ class KeyRules(unittest.TestCase):
     def test_ssh_dir_lists_types_and_never_needs_a_private_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(d / "id_test")], check=True)
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-C", "alice@mac", "-N", "",
+                            "-f", str(d / "id_test")], check=True)
+            (d / "authorized_keys").write_text((d / "id_test.pub").read_text())
             (d / "orphan").write_text((d / "id_test").read_text())
             (d / "id_test").unlink()
             found, orphans = probes.ssh_dir_keys(d)
-        self.assertEqual([(label, t) for label, t, _ in found], [("id_test.pub", "ED25519")])
+        self.assertEqual([(label, t) for label, t, _ in found],
+                         [("authorized_keys (alice@mac)", "ED25519"), ("id_test.pub", "ED25519")])
         self.assertEqual(orphans, ["orphan"])
 
 
@@ -143,8 +193,17 @@ class TlsRules(unittest.TestCase):
         self.assertEqual(rules.tls_lib_finding("x", "OpenSSL 4.1.0").level, "OK")
         self.assertEqual(rules.tls_lib_finding("x", "OpenSSL 3.0.13").level, "CHECK")
         self.assertEqual(rules.tls_lib_finding("x", "LibreSSL 3.3.6").level, "CHECK")
+        self.assertEqual(rules.tls_lib_finding("x", "SecureTransport").level, "CHECK")
+        self.assertEqual(rules.tls_lib_finding("x", "GnuTLS 3.8.9").level, "OK")
+        self.assertEqual(rules.tls_lib_finding("x", "GnuTLS 3.8.3").level, "CHECK")
         self.assertEqual(rules.go_finding("go version go1.24.1 linux/amd64").level, "OK")
         self.assertEqual(rules.go_finding("go version go1.23.4 darwin/arm64").level, "ACT")
+
+    def test_host_port_parsing(self):
+        self.assertEqual(rules.parse_host_port("example.com"), ("example.com", 443))
+        self.assertEqual(rules.parse_host_port("api.example.com:8443"), ("api.example.com", 8443))
+        self.assertEqual(rules.parse_host_port("https://api.example.com:8443/v1"), ("api.example.com", 8443))
+        self.assertEqual(rules.parse_host_port("[::1]:8443"), ("::1", 8443))
 
     def test_chain_rule_targets_ca_keys_not_the_leaf(self):
         bad = rules.chain_findings("h", [("h", "EC", "P-256"), ("WE1", "EC", "P-256"), ("R4", "EC", "P-384")])
@@ -152,6 +211,10 @@ class TlsRules(unittest.TestCase):
         self.assertTrue(any("WE1" in f.text for f in bad if f.level == "ACT"))
         good = rules.chain_findings("h", [("h", "EC", "P-256"), ("YE1", "EC", "P-384")])
         self.assertEqual([f.level for f in good], ["INFO", "OK"])
+        ed_ca = rules.chain_findings("h", [("h", "RSA", 3072), ("EdCA", "ED25519", 256)])
+        self.assertIn("ACT", [f.level for f in ed_ca])
+        rsa2048_ca = rules.chain_findings("h", [("h", "RSA", 3072), ("OldCA", "RSA", 2048)])
+        self.assertEqual([f.level for f in rsa2048_ca], ["INFO", "OK"])
         self.assertEqual(rules.chain_findings("h", [])[0].level, "CHECK")
         leaf_only = rules.chain_findings("h", [("h", "RSA", 2048)])
         self.assertEqual([f.level for f in leaf_only], ["CHECK"])
@@ -179,7 +242,7 @@ class TlsRules(unittest.TestCase):
 
 @unittest.skipUnless(probes.pq_openssl(), "needs OpenSSL 3.5+")
 class TlsProbeAgainstLocalServers(unittest.TestCase):
-    """tls_pq must not report a classical handshake as post-quantum (a TLS 1.2 fallback did once)."""
+    """tls_pq must not report a classical handshake as post-quantum, and must accept any ML-KEM group."""
 
     @classmethod
     def setUpClass(cls):
@@ -223,8 +286,43 @@ class TlsProbeAgainstLocalServers(unittest.TestCase):
     def test_default_server_negotiates_the_hybrid(self):
         self.check([], True)
 
+    def test_cnsa_p384_mlkem1024_server_is_recognised_as_pq(self):
+        proc, port = self.serve("-groups", "SecP384r1MLKEM1024")
+        try:
+            self.assertEqual(probes.tls_pq_group("127.0.0.1", self.openssl, port), "SecP384r1MLKEM1024")
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
     def test_nothing_listening_is_unknown_not_classical(self):
         self.assertIsNone(probes.tls_pq("127.0.0.1", self.openssl, free_port()))
+
+
+class ProjectScan(unittest.TestCase):
+    def test_scan_prints_tokens_only_and_never_leaks_secrets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".env").write_text("ED25519_SIGNER_SECRET=SUPER_SECRET_DO_NOT_LEAK\n")
+            (root / "priv.key").write_text("secp256k1 SECRET_KEY_VALUE\n")
+            (root / "app.ts").write_text(
+                "const alg = 'ES256'; // ED25519_SECRET=TOP_SECRET_INLINE\n"
+                "const tls = { ecdhCurve: 'P-256' };\n"
+                "const zk = 'BLS12-381';\n"
+                "const ageKey = 'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p';\n"
+                "const pqKey = 'ssh-mldsa44-ed25519';\n"
+            )
+            (root / "node_modules").mkdir()
+            (root / "node_modules" / "lib.js").write_text("const curve = 'secp256k1';\n")
+            hits, truncated = probes.scan_project(root)
+            self.assertFalse(truncated)
+            cats = {cat for _, _, cat, _ in hits}
+            self.assertEqual(cats, {"curve-256", "tls-pinning", "pairing", "age-x25519"})
+            self.assertTrue(all(rel == "app.ts" for rel, _, _, _ in hits))
+            self.assertFalse(any(line == 5 for _, line, _, _ in hits))
+            rendered = " ".join(tok for _, _, _, tok in hits)
+            self.assertNotIn("SUPER_SECRET_DO_NOT_LEAK", rendered)
+            self.assertNotIn("TOP_SECRET_INLINE", rendered)
+            self.assertNotIn("SECRET_KEY_VALUE", rendered)
 
 
 def free_port():
@@ -238,15 +336,19 @@ class Cli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result = cli("local", env={**os.environ, "HOME": tmp})
         self.assertEqual(result.returncode, 0, result.stderr)
-        for title in ("== SSH client", "== Keys", "== TLS libraries and tunnels", "== Long-lived secrets", "== Summary"):
+        for title in ("== SSH client", "== Keys", "== TLS libraries, file encryption and tunnels",
+                      "== Long-lived secrets", "== Summary"):
             self.assertIn(title, result.stdout)
         self.assertIn("no public keys in ~/.ssh", result.stdout)
 
-    def test_help_and_unknown_command(self):
+    def test_help_and_unknown_command_and_flags(self):
         self.assertEqual(cli("help").returncode, 0)
         unknown = cli("nope")
         self.assertEqual(unknown.returncode, 2)
         self.assertIn("crypto_exposure.py local", unknown.stdout)
+        bad_flag = cli("local", "--bogus")
+        self.assertEqual(bad_flag.returncode, 2)
+        self.assertIn("unknown option", bad_flag.stdout)
 
 
 if __name__ == "__main__":
