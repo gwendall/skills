@@ -4,7 +4,7 @@ classical key exchange, and which fix in references/fixes.md applies. Read-only.
 
   crypto_exposure.py local [--ssh-host HOST] [--probe] [--allow-match-exec]   this machine (offline unless --probe)
   crypto_exposure.py tls HOST[:PORT] [HOST...]                                post-quantum key exchange + CA chain
-  crypto_exposure.py ssh HOST [HOST...]                                       what an ssh connection negotiates
+  crypto_exposure.py ssh [--allow-match-exec] HOST [HOST...]                  what an ssh connection negotiates
   crypto_exposure.py github USER                                              public SSH keys of a GitHub account
   crypto_exposure.py scan DIR                                                 safe token-only project scan (no secrets printed)
 """
@@ -66,6 +66,8 @@ def parse_local_args(args: list) -> tuple:
             if i + 1 >= len(args):
                 raise ValueError("--ssh-host requires a value")
             host = args[i + 1]
+            if not rules.is_valid_host(host):
+                raise ValueError(f"invalid --ssh-host: {host!r}")
             i += 1
         else:
             raise ValueError(f"unknown option: {a}")
@@ -111,9 +113,11 @@ def local(args: list) -> int:
         show(f)
 
     section("Keys (public keys only; no private key body is read)")
-    keys, orphans = probes.ssh_dir_keys(probes.HOME / ".ssh")
+    keys, orphans, cert_cas = probes.ssh_dir_keys(probes.HOME / ".ssh")
     for label, t, bits in keys + probes.agent_keys():
         show(rules.key_finding(label, t, bits))
+    for label, ca_type, ca_bits in cert_cas:
+        show(rules.ssh_cert_ca_finding(label, ca_type, ca_bits))
     for name in orphans:
         show(Finding("INFO", f"~/.ssh/{name}: private key without .pub next to it (type not read)"))
     if not keys:
@@ -123,9 +127,13 @@ def local(args: list) -> int:
         if parsed_ssh:
             show(rules.key_finding(f"git signing ({fmt})", parsed_ssh[0], parsed_ssh[1]))
         else:
-            show(Finding("INFO", f"git signs commits with {fmt or 'openpgp'} key {signing}", "keys"))
-    for kind, algo, bits, curve, validity in rules.parse_gpg_colons(probes.gpg_secret_keys()):
+            shown = signing if len(signing) <= 48 else signing[:45] + "..."
+            show(Finding("INFO", f"git signs commits with {fmt or 'openpgp'} key {shown}", "keys"))
+    gpg_keys, gpg_warn = probes.gpg_secret_keys()
+    for kind, algo, bits, curve, validity in gpg_keys:
         show(rules.gpg_finding(kind, algo, bits, curve, validity))
+    if gpg_warn:
+        show(Finding("CHECK", gpg_warn, "gpg"))
 
     section("TLS libraries, file encryption and tunnels (what clients here can offer)")
     for name, version in probes.tls_libs():
@@ -175,14 +183,20 @@ def local(args: list) -> int:
 
 
 def tls(hosts: list) -> int:
+    parsed = []
+    for spec in hosts:
+        host, port = rules.parse_host_port(spec)
+        if not rules.is_valid_host(host):
+            print(f"invalid host: {spec!r}")
+            return 2
+        parsed.append((host, port))
     pq_ssl = probes.pq_openssl()
     openssl = pq_ssl
     if not openssl:
         found = probes.find_openssl()
         openssl = found[0][0] if found else ""
-    for spec in hosts:
-        host, port = rules.parse_host_port(spec)
-        label = host if port == 443 else f"{host}:{port}"
+    for host, port in parsed:
+        label = host if port == 443 else (f"[{host}]:{port}" if ":" in host else f"{host}:{port}")
         section(label)
         if pq_ssl:
             grp = probes.tls_pq_group(host, pq_ssl, port)
@@ -202,7 +216,28 @@ def tls(hosts: list) -> int:
     return 0
 
 
-def ssh(hosts: list) -> int:
+def ssh(args: list) -> int:
+    allow_match_exec = False
+    hosts = []
+    for a in args:
+        if a == "--allow-match-exec":
+            allow_match_exec = True
+        elif a.startswith("-"):
+            print(f"unknown option: {a}")
+            return 2
+        else:
+            hosts.append(a)
+    if not hosts:
+        print(__doc__.strip())
+        return 2
+    has_match_exec, cfg_findings = rules.ssh_config_findings(probes.ssh_config_text())
+    if has_match_exec and not allow_match_exec:
+        section("SSH config guard")
+        for f in cfg_findings:
+            if f.level == "CHECK":
+                show(f)
+        summary()
+        return 2
     supported = probes.ssh_supported_kex()
     line = rules.suggest_kex_line(supported)
     pq_list = line.split("^", 1)[1] if line else ""
@@ -245,7 +280,7 @@ def scan(target: str) -> int:
     section(f"Project scan: {root} (matched tokens only; secrets/keys skipped)")
     hits, truncated = probes.scan_project(root)
     if not hits:
-        show(Finding("OK", "no weak-curve, TLS-pinning, age-X25519, pairing or legacy-DH tokens matched"))
+        show(Finding("OK", "no weak-curve, TLS-pinning, age-X25519, pairing, auth-signing or legacy-DH tokens matched"))
         summary()
         return 0
     by_cat = Counter(cat for _, _, cat, _ in hits)
