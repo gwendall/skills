@@ -61,7 +61,8 @@ What an HTTPS client offers depends on its TLS library.
   supports `SecP384r1MLKEM1024`, `SecP256r1MLKEM768`, `MLKEM1024`, `MLKEM768`).
 - **LibreSSL** (Apple's `/usr/bin/curl`, `/usr/bin/openssl`, system `/usr/bin/python3` on
   macOS) and **SecureTransport** do not offer ML-KEM.
-- **GnuTLS 3.8.9+** supports ML-KEM hybrid groups; older GnuTLS does not.
+- **GnuTLS 3.8.9+** supports ML-KEM hybrid groups when built with `leancrypto` or `liboqs`
+  and enabled in the system crypto policy; older GnuTLS does not.
 - **Apple:** `URLSession` and `Network.framework` offer `X25519MLKEM768` by default since
   macOS and iOS 26 (Safari and most native apps); SecureTransport never will. Test:
   `nscurl --tls-diagnostics https://host`.
@@ -77,6 +78,22 @@ What an HTTPS client offers depends on its TLS library.
   OpenSSL 3.5+), or Go 1.24+.
 - Check: `node -p process.versions.openssl`, `python3 -c 'import ssl; print(ssl.OPENSSL_VERSION)'`,
   `curl -V | head -1`, `go version`.
+
+## vpn
+
+- **Tailscale 1.106+:** adds an ML-KEM-768 exchange on top of WireGuard when both peers run
+  1.106+, and falls back silently otherwise; the control plane is still X25519. Update every
+  node.
+- **Plain WireGuard:** Curve25519 only, plus an optional symmetric pre-shared key for
+  post-quantum confidentiality (`wg genpsk`, then `PresharedKey = <key>` on both peers),
+  shared out of band.
+- **IPsec / IKEv2:** RFC 9370 adds ML-KEM key exchange (supported in strongSwan 6.0+ and
+  modern enterprise gateways); drop `modp1024`/`modp1536`/`modp2048` DH groups.
+- **OpenVPN:** link against OpenSSL 3.5+ for PQ TLS control channels, and enable
+  `--tls-crypt` or `--tls-crypt-v2` (a static symmetric key protecting the handshake,
+  similar to WireGuard's PSK).
+- **Consumer VPNs:** Mullvad, Proton VPN and Cloudflare WARP support PQ WireGuard/tunnels —
+  verify the post-quantum option is enabled in the client.
 
 ## secrets
 
@@ -217,10 +234,11 @@ ssh -i ~/.ssh/id_mldsa44_ed25519 -o IdentitiesOnly=yes user@host true
 
 File and message encryption (harvest-now-decrypt-later targets):
 
-- **`age` / `rage` / `sops`:** `age` v1.4.0 and `rage` v1.3.0 (December 2026) generate
-  post-quantum ML-KEM-768+X25519 hybrid keys by default and warn on classical `age1...`
-  X25519 recipients. Upgrade, generate a new hybrid identity (`age-keygen`), update
-  `.sops.yaml` recipients, and re-encrypt (`sops updatekeys` / re-encrypt backups).
+- **`age` / `rage` / `sops`:** `age` v1.4.0 generates post-quantum ML-KEM-768+X25519 hybrid
+  keys by default and warns on classical `age1...` X25519 recipients; `rage` v0.13.0 adds
+  native ML-KEM hybrid support (`rage-keygen --pq`, `AGE_PQC_REQUIRED`). Upgrade, generate
+  a new hybrid identity, update `.sops.yaml` recipients, and re-encrypt (`sops updatekeys`
+  / re-encrypt backups).
 - **GnuPG 2.5.16+** (the 2.5 series is the stable one) has composite Kyber (ML-KEM) plus
   ECC encryption keys: a new key with `gpg --quick-gen-key 'Name <you@example.org>' pqc`,
   or a new encryption subkey on an existing key with
@@ -230,27 +248,12 @@ File and message encryption (harvest-now-decrypt-later targets):
   before people encrypt to it.
 - Signing keys on Ed25519 stay until PQ signatures ship; RSA 3072+ is the interim if needed.
 
-## vpn
-
-- **Tailscale 1.106+:** adds an ML-KEM-768 exchange on top of WireGuard when both peers run
-  1.106+, and falls back silently otherwise; the control plane is still X25519. Update every
-  node.
-- **Plain WireGuard:** Curve25519 only, plus an optional symmetric pre-shared key for
-  post-quantum confidentiality (`wg genpsk`, then `PresharedKey = <key>` on both peers),
-  shared out of band.
-- **IPsec / IKEv2:** RFC 9370 adds ML-KEM key exchange (supported in strongSwan 6.0+ and
-  modern enterprise gateways); drop `modp1024`/`modp1536`/`modp2048` DH groups.
-- **OpenVPN:** link against OpenSSL 3.5+ for PQ TLS control channels, and enable
-  `--tls-crypt` or `--tls-crypt-v2` (a static symmetric key protecting the handshake,
-  similar to WireGuard's PSK).
-- **Consumer VPNs:** Mullvad, Proton VPN and Cloudflare WARP support PQ WireGuard/tunnels —
-  verify the post-quantum option is enabled in the client.
-
 ## projects
 
 Run the safe, token-only scanner first (skips `.git`, `node_modules`, `vendor`, `dist`,
-`build`, `target`, `.venv`, `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `secrets*`
-and never prints full lines):
+`build`, `target`, `.venv`, `.env*`, `*.env`, `*.pem`, `*.key`, `*.p8`, `*.p12`, `*.pfx`,
+`*.jks`, `*.ppk`, `*.asc`, `*.gpg`, `*.kdbx`, `*.keystore`, `secret*` and never prints
+full lines):
 
 ```bash
 python3 scripts/crypto_exposure.py scan /path/to/repo
@@ -259,11 +262,11 @@ python3 scripts/crypto_exposure.py scan /path/to/repo
 Fallback with ripgrep (same safety rule: `-o` prints matched tokens only, never full lines):
 
 ```bash
-rg -n -o -i 'ES256K?|EdDSA|Ed25519|secp256k1|secp256r1|prime256v1|P-256|ECDSA|ECDH|X25519|curve25519|ed25519-dalek|tweetnacl|libsodium|pynacl|noble/curves|@noble/ed25519|elliptic|CurvePreferences|ecdhCurve|set_ecdh_curve|ssl_ecdh_curve|BLS12[-_]?381|BN254|alt_bn128|age1[0-9a-z]{58}' \
+rg -n -o -i 'ES256K?|EdDSA|Ed25519|secp256k1|secp256r1|prime256v1|nistp256|P-256|ECDSA|ECDH|X25519|curve25519|ed25519-dalek|tweetnacl|libsodium|pynacl|noble/curves|@noble/ed25519|elliptic|CurvePreferences|ecdhCurve|ecdh_curves|set_ecdh_curve|ssl_ecdh_curve|ssl-default-bind-curves|BLS12[-_]?381|BN254|alt_bn128|sigstore|cosign|fulcio|siwe|webauthn|passkeys?|\bage1[0-9a-z]{58}\b' \
   --glob '!**/.git/**' --glob '!**/node_modules/**' --glob '!**/vendor/**' \
   --glob '!**/dist/**' --glob '!**/build/**' --glob '!**/.next/**' --glob '!**/target/**' --glob '!**/.venv/**' \
-  --glob '!**/*.lock' --glob '!**/*.min.js' --glob '!**/.env*' --glob '!**/*.pem' --glob '!**/*.key' \
-  --glob '!**/*.p12' --glob '!**/*.pfx' --glob '!**/*.jks' --glob '!**/secrets*'
+  --glob '!**/*.lock' --glob '!**/*.min.js' --glob '!**/.env*' --glob '!**/*.env' --glob '!**/*.pem' --glob '!**/*.key' \
+  --glob '!**/*.p8' --glob '!**/*.p12' --glob '!**/*.pfx' --glob '!**/*.jks' --glob '!**/*.ppk' --glob '!**/secret*'
 ```
 
 | Found | What to do |

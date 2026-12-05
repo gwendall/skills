@@ -40,14 +40,15 @@ python3 scripts/crypto_exposure.py github <user>    # the public SSH keys of a G
 python3 scripts/crypto_exposure.py scan ./my-repo   # safe token-only code scan (no full lines or secrets)
 ```
 
-`local` reads: OpenSSH version, `~/.ssh/config` (`Match exec` and legacy per-host kex),
-effective `KexAlgorithms` (`ssh -G`), macOS `/etc/ssh/crypto.conf`, local `sshd` status,
-effective `sshd -G` kex and host keys, key types in `~/.ssh`, the agent and
-`authorized_keys` (via `ssh-keygen -l`, public parts only), git signing and GnuPG key
-algorithms (skipping expired/revoked keys), TLS libraries of openssl, python, node, curl
-and go, `age`/`rage` and Tailscale versions, which credential files exist (stat only, never
-opened), and desktop/CLI wallet paths. Each finding is `ACT`, `CHECK`, `OK` or `INFO`, with
-the section of [references/fixes.md](references/fixes.md) to read.
+`local` reads: OpenSSH version, `~/.ssh/config` (following `Include` files for `Match exec`
+and legacy per-host kex), effective `KexAlgorithms` (`ssh -G`), macOS `/etc/ssh/crypto.conf`,
+local `sshd` status, effective `sshd -G` kex and active host keys, key types in `~/.ssh`,
+SSH certificate Signing CAs (`ssh-keygen -Lf`), the agent and `authorized_keys` (via
+`ssh-keygen -l`, public parts only), git signing and GnuPG key algorithms (even when
+`gpg-agent` is stopped, skipping expired/revoked keys), TLS libraries of openssl, python,
+node, curl and go, `age`/`rage` and Tailscale versions, which credential files exist (stat
+only, never opened), and desktop/CLI wallet paths. Each finding is `ACT`, `CHECK`, `OK` or
+`INFO`, with the section of [references/fixes.md](references/fixes.md) to read.
 
 ## The plan, in order
 
@@ -60,8 +61,8 @@ the section of [references/fixes.md](references/fixes.md) to read.
    RHEL 9, older macOS) refuse to start. The client's order decides the key exchange; a `^`
    line in `sshd_config` changes nothing.
 2. **Updates** (`update`, `tls-clients`, `vpn`). OS, OpenSSH, OpenSSL 3.5+, browsers,
-   Go 1.24+, Node 22.20+ or 24.5+, Python linked to OpenSSL 3.5+, GnuTLS 3.8.9+,
-   `age` 1.4+ / `rage` 1.3+, Tailscale 1.106+: hybrid key exchange comes with them.
+   Go 1.24+, Node 22.20+ or 24.5+, Python linked to OpenSSL 3.5+, GnuTLS 3.8.9+ (with PQC
+   backend), `age` 1.4+ / `rage` 0.13+, Tailscale 1.106+: hybrid key exchange comes with them.
 3. **Secrets** (`secrets`). Rotate long-lived tokens first where the service still takes
    only classical TLS (`local --probe` names them), and shorten lifetimes: a new token sent
    over the same classical channel is recorded the same way. Remember macOS Keychain tokens.
@@ -102,8 +103,9 @@ post-quantum TLS went first in the rotation.
   code searches print matched tokens only and skip `.env*`, `*.pem`, `*.key`, `*.p12`,
   `*.pfx`, `*.jks` and `secrets*`.
 - `ssh` probes connect without logging in and switch off ProxyJump, ProxyCommand and
-  RemoteCommand; `local` checks `~/.ssh/config` for `Match exec` first and skips `ssh -G`
-  until the user has inspected it (then `--allow-match-exec`).
+  RemoteCommand; both `local` and `ssh` inspect `~/.ssh/config` (and its `Include` files)
+  for `Match exec` first and skip running `ssh`/`ssh -G` until the user has inspected it
+  (then `--allow-match-exec`).
 - Write only algorithm names that `ssh -Q kex` (or `ssh -Q key`) lists on that machine,
   in `ssh_config` and `sshd_config` alike: before 9.9 an unknown name stops ssh, and stops
   sshd from starting. Never put such a line in a config synced to other machines.

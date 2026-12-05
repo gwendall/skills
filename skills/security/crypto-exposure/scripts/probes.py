@@ -7,6 +7,8 @@ secret files are only stat()ed.
 """
 from __future__ import annotations
 
+import glob
+import ipaddress
 import os
 import platform
 import shutil
@@ -76,12 +78,16 @@ SCAN_SKIP_DIRS = {
     "target", "__pycache__", ".venv", "venv", ".tox", ".mypy_cache", ".pytest_cache",
 }
 SCAN_SKIP_EXTS = {
-    ".lock", ".pem", ".key", ".p12", ".pfx", ".jks", ".crt", ".cer", ".der",
+    ".lock", ".env", ".pem", ".key", ".p8", ".p12", ".pfx", ".jks", ".ppk",
+    ".asc", ".gpg", ".kdbx", ".keystore", ".crt", ".cer", ".der",
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".svg", ".pdf", ".zip",
     ".gz", ".tar", ".zst", ".woff", ".woff2", ".ttf", ".otf", ".mp4", ".mov",
     ".pyc", ".pyo", ".so", ".dylib", ".dll", ".exe", ".wasm", ".bin",
 }
-SCAN_SKIP_NAMES = {"id_ed25519", "id_ecdsa", "id_rsa", "id_dsa", "id_mldsa44_ed25519"}
+SCAN_SKIP_NAMES = {
+    "id_ed25519", "id_ed25519_sk", "id_ecdsa", "id_ecdsa_sk",
+    "id_rsa", "id_dsa", "id_mldsa44_ed25519",
+}
 
 # Run from / so project pins (go.mod toolchain, .nvmrc, volta) never trigger a download.
 SAFE_ENV = {**os.environ, "GOTOOLCHAIN": "local"}
@@ -102,8 +108,45 @@ def ssh_version() -> str:
     return (err or out).strip()
 
 
+def read_ssh_config_tree(root_file: Path = None, max_depth: int = 5, max_files: int = 50) -> str:
+    """Read ~/.ssh/config and follow Include globs recursively (bounded, cycle-safe) so Match exec
+    and per-host KexAlgorithms inside included files are caught before running ssh/ssh -G."""
+    start = root_file if root_file is not None else (HOME / ".ssh" / "config")
+    base_dir = start.parent
+    seen = set()
+    chunks = []
+
+    def visit(path: Path, depth: int) -> None:
+        if depth > max_depth or len(seen) >= max_files or not path.is_file():
+            return
+        real = os.path.realpath(str(path))
+        if real in seen:
+            return
+        seen.add(real)
+        text = read_small(str(path))
+        if not text:
+            return
+        chunks.append(text)
+        for raw in text.splitlines():
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            kw, val = rules._split_ssh_directive(line)
+            if kw != "include":
+                continue
+            for pattern in val.split():
+                p_exp = os.path.expanduser(pattern)
+                if not os.path.isabs(p_exp):
+                    p_exp = str(base_dir / p_exp)
+                for match in sorted(glob.glob(p_exp)):
+                    visit(Path(match), depth + 1)
+
+    visit(start, 0)
+    return "\n".join(chunks)
+
+
 def ssh_config_text() -> str:
-    return read_small(str(HOME / ".ssh" / "config"))
+    return read_ssh_config_tree()
 
 
 def ssh_effective(host: str) -> dict:
@@ -157,11 +200,13 @@ def parse_keygen_lines(text: str) -> list:
 
 
 def ssh_dir_keys(ssh_dir: Path) -> tuple:
-    """Public keys in ~/.ssh by type, and private key files that have no .pub next to them."""
-    found, orphans = [], []
+    """Public keys in ~/.ssh by type, SSH cert Signing CAs, and orphan private keys without .pub."""
+    found, orphans, cert_cas = [], [], []
     if not ssh_dir.is_dir():
-        return found, orphans
+        return found, orphans, cert_cas
     for p in sorted(ssh_dir.iterdir()):
+        if not p.is_file():
+            continue
         if p.suffix == ".pub" or p.name in ("authorized_keys", "authorized_keys2"):
             _, out, _ = run(["ssh-keygen", "-lf", str(p)])
             for bits, comment, t in parse_keygen_lines(out):
@@ -171,12 +216,16 @@ def ssh_dir_keys(ssh_dir: Path) -> tuple:
                 else:
                     label = p.name
                 found.append((label, t, bits))
-        elif p.is_file() and not p.name.startswith(("known_hosts", "config", ".")):
+                if "-CERT" in t.upper() or p.name.endswith("-cert.pub"):
+                    _, cert_out, _ = run(["ssh-keygen", "-Lf", str(p)], timeout=5)
+                    ca_type, ca_bits = rules.parse_ssh_cert_ca(cert_out)
+                    cert_cas.append((label, ca_type, ca_bits))
+        elif not p.name.startswith(("known_hosts", "config", ".")):
             if p.with_name(p.name + ".pub").exists():
                 continue  # Never even open private keys that have a .pub sibling
             if "PRIVATE KEY" in read_small_head(p):
                 orphans.append(p.name)
-    return found, orphans
+    return found, orphans, cert_cas
 
 
 def read_small_head(p: Path) -> str:
@@ -200,8 +249,11 @@ def git_signing() -> tuple:
     fmt, key = fmt.strip(), key.strip()
     parsed_ssh = None
     if fmt == "ssh" and key:
-        if key.startswith("key::"):
-            _, out, _ = run(["ssh-keygen", "-lf", "-"], stdin_text=key[5:].strip() + "\n", timeout=5)
+        inline = key[5:].strip() if key.startswith("key::") else (
+            key if key.startswith(("ssh-", "ecdsa-", "sk-")) else ""
+        )
+        if inline:
+            _, out, _ = run(["ssh-keygen", "-lf", "-"], stdin_text=inline + "\n", timeout=5)
             parsed = parse_keygen_lines(out)
             if parsed:
                 parsed_ssh = (parsed[0][2], parsed[0][0])
@@ -216,13 +268,32 @@ def git_signing() -> tuple:
     return fmt, key, parsed_ssh
 
 
-def gpg_secret_keys() -> str:
-    """Only where GnuPG is already set up, and without starting gpg-agent or keyboxd."""
-    home = os.environ.get("GNUPGHOME") or str(HOME / ".gnupg")
-    if not shutil.which("gpg") or not os.path.isdir(home):
-        return ""
-    _, out, _ = run(["gpg", "--batch", "--no-autostart", "--list-secret-keys", "--with-colons"])
-    return out
+def gpg_secret_keys() -> tuple:
+    """Return (parsed_keys, agent_warning). Works even when gpg-agent is not running by
+    cross-referencing public keygrips with filenames in private-keys-v1.d (never opens key files)."""
+    home = Path(os.environ.get("GNUPGHOME") or str(HOME / ".gnupg"))
+    if not shutil.which("gpg") or not home.is_dir():
+        return [], ""
+    _, out, err = run(["gpg", "--batch", "--no-autostart", "--list-secret-keys", "--with-colons"])
+    parsed = rules.parse_gpg_colons(out)
+    if parsed:
+        return parsed, ""
+    priv_dir = home / "private-keys-v1.d"
+    keygrips = set()
+    if priv_dir.is_dir():
+        try:
+            keygrips = {p.stem.upper() for p in priv_dir.iterdir() if p.suffix == ".key"}
+        except OSError:
+            pass
+    if keygrips:
+        _, pub_out, _ = run(["gpg", "--batch", "--no-autostart", "--list-keys", "--with-colons", "--with-keygrip"])
+        fallback = rules.parse_gpg_public_for_keygrips(pub_out, keygrips)
+        if fallback:
+            return fallback, ""
+        return [], f"gpg private keys exist in {priv_dir} ({len(keygrips)} files) but gpg-agent is not running"
+    if "no gpg-agent" in (err or "").lower():
+        return [], "gpg-agent is not running: run 'gpg --list-secret-keys' to audit GnuPG secret keys"
+    return [], ""
 
 
 def openssl_version(binary: str) -> str:
@@ -277,11 +348,27 @@ def go_version() -> str:
     return out.strip() if rc == 0 and out.strip() else "go (version not read)"
 
 
+def _is_ip_literal(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def _s_client_base(openssl: str, host: str, port: int) -> list:
+    connect = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    cmd = [openssl, "s_client", "-connect", connect]
+    if not _is_ip_literal(host):
+        cmd += ["-servername", host]
+    return cmd
+
+
 def tls_pq_group(host: str, openssl: str, port: int = 443):
     """Return the negotiated PQ TLS 1.3 group name (e.g. 'X25519MLKEM768', 'SecP384r1MLKEM1024'),
     '' when the server is reachable over TLS but refused all ML-KEM groups,
     or None when no TLS connection succeeded (offline, proxy, DNS)."""
-    base = [openssl, "s_client", "-connect", f"{host}:{port}", "-servername", host]
+    base = _s_client_base(openssl, host, port)
     groups = ":".join(rules.PQ_TLS_GROUPS)
     rc, out, _ = run(base + ["-tls1_3", "-groups", groups], timeout=15)
     negotiated = rules.parse_negotiated_tls_group(out)
@@ -298,13 +385,12 @@ def tls_pq(host: str, openssl: str, port: int = 443):
 
 
 def tls_chain(host: str, openssl: str, port: int = 443) -> list:
-    _, out, _ = run([openssl, "s_client", "-connect", f"{host}:{port}", "-servername", host, "-showcerts"],
-                    timeout=15)
+    _, out, _ = run(_s_client_base(openssl, host, port) + ["-showcerts"], timeout=15)
     chain = []
     for pem in rules.split_pems(out):
         _, text, _ = run([openssl, "x509", "-noout", "-text"], stdin_text=pem, timeout=5)
         _, subj, _ = run([openssl, "x509", "-noout", "-subject", "-nameopt", "RFC2253"], stdin_text=pem, timeout=5)
-        cn = subj.split("CN=", 1)[1].split(",")[0].strip() if "CN=" in subj else subj.strip()
+        cn = rules.parse_x509_cn(subj)
         alg, size = rules.parse_x509_text(text)
         chain.append((cn, alg, size))
     return chain
@@ -349,15 +435,17 @@ def _sshd_binary() -> str:
     return shutil.which("sshd") or ("/usr/sbin/sshd" if os.path.isfile("/usr/sbin/sshd") else "")
 
 
-def sshd_effective_kex() -> list:
-    """Read sshd's effective KexAlgorithms via `sshd -G` (no root needed on OpenSSH 9.3+)."""
+def _sshd_effective_lines() -> list:
     binary = _sshd_binary()
     if not binary:
         return []
     rc, out, _ = run([binary, "-G"], timeout=5)
-    if rc != 0:
-        return []
-    for line in out.splitlines():
+    return out.splitlines() if rc == 0 else []
+
+
+def sshd_effective_kex() -> list:
+    """Read sshd's effective KexAlgorithms via `sshd -G` (no root needed on OpenSSH 9.3+)."""
+    for line in _sshd_effective_lines():
         k, _, v = line.partition(" ")
         if k.lower() == "kexalgorithms":
             return [x for x in v.strip().split(",") if x]
@@ -365,12 +453,20 @@ def sshd_effective_kex() -> list:
 
 
 def sshd_host_keys() -> list:
-    """Inspect public parts of /etc/ssh/ssh_host_*.pub (world-readable)."""
-    ssh_etc = Path("/etc/ssh")
-    if not ssh_etc.is_dir():
-        return []
+    """Inspect active host keys from `sshd -G` `hostkey` lines (falling back to /etc/ssh/ssh_host_*_key.pub)."""
+    pub_paths = []
+    for line in _sshd_effective_lines():
+        k, _, v = line.partition(" ")
+        if k.lower() == "hostkey" and v.strip():
+            pub = Path(v.strip() + ".pub")
+            if pub.is_file() and pub not in pub_paths:
+                pub_paths.append(pub)
+    if not pub_paths:
+        ssh_etc = Path("/etc/ssh")
+        if ssh_etc.is_dir():
+            pub_paths = [p for p in sorted(ssh_etc.glob("ssh_host_*_key.pub")) if p.is_file()]
     found = []
-    for p in sorted(ssh_etc.glob("ssh_host_*_key.pub")):
+    for p in pub_paths:
         _, out, _ = run(["ssh-keygen", "-lf", str(p)], timeout=5)
         for bits, _, t in parse_keygen_lines(out):
             found.append((p.name, t, bits))
@@ -398,7 +494,7 @@ def sshd_listening() -> bool:
 
 def scan_project(root: Path, max_file_bytes: int = 512_000, max_hits: int = 200) -> tuple:
     """Walk a project directory and return (hits, truncated) where each hit is
-    (relpath, lineno, category, matched_token). Never reads .env/key files and never returns full lines."""
+    (relpath, lineno, category, matched_token). Never reads .env/key/secret files and never returns full lines."""
     hits = []
     truncated = False
     root = root.resolve()
@@ -406,7 +502,7 @@ def scan_project(root: Path, max_file_bytes: int = 512_000, max_hits: int = 200)
         dirnames[:] = sorted(d for d in dirnames if d not in SCAN_SKIP_DIRS)
         for fname in sorted(filenames):
             low = fname.lower()
-            if (low.startswith((".env", "secrets"))
+            if (low.startswith((".env", "secrets", "secret.", "secret_"))
                     or low in SCAN_SKIP_NAMES
                     or low.endswith(".min.js")
                     or Path(low).suffix in SCAN_SKIP_EXTS):
