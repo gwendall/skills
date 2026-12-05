@@ -5,7 +5,8 @@ get a yes, then run the same probe again and quote before and after.
 
 ## ssh-client-kex
 
-Put a post-quantum hybrid first in the ssh client, on every machine. OpenSSH reads
+Put a post-quantum hybrid first in the ssh client, machine by machine, where `ssh -G` shows
+a classical name first, with the line `local` prints for that machine. OpenSSH reads
 `~/.ssh/config` before `/etc/ssh/ssh_config` and keeps the first value it finds for each
 option, so a line at the top of the user file wins over the system one (macOS
 `crypto.conf` included).
@@ -84,15 +85,21 @@ The client's order decides the key exchange (RFC 4253, 7.1), so a `^` line in
 `sshd_config` changes nothing. The only server-side lever is a strict list that refuses
 classical clients, once every client that logs in is ready.
 
-1. Find classical clients first: OpenSSH 10.6 `sshd` logs them with `WarnWeakCrypto`.
+1. Find classical clients first. OpenSSH 10.6 brought `WarnWeakCrypto` to sshd, which
+   "will log when the client uses a key agreement scheme that is not post-quantum safe"
+   (10.6 release notes); on older servers, `LogLevel DEBUG1` logs each `kex: algorithm:`.
+   Think beyond laptops: CI runners, deploy tools, paramiko, Go `x/crypto/ssh`, PuTTY,
+   Windows OpenSSH, backup jobs.
 2. Check the server's own version: sshd before 9.9 refuses to start on the names below
    (use `sntrup761x25519-sha512@openssh.com` alone on 8.5 to 9.8). A server that does not
    restart after an edit locks out every new login.
 3. Then, in a file read before the others (first value wins, files in lexical order):
    ```
-   # /etc/ssh/sshd_config.d/00-pq-kex.conf
-   KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512
+   # /etc/ssh/sshd_config.d/00-pq-kex.conf (server on OpenSSH 9.9+)
+   KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
    ```
+   Keep the `@openssh.com` name: it is the only hybrid that OpenSSH 9.0 to 9.8 clients
+   offer (Ubuntu 22.04 and 24.04, Debian 12, many CI images).
 4. `sudo sshd -t` (it catches a bad name), keep the current session open, reload
    (`sudo systemctl reload ssh` or `sshd`; on macOS sshd starts per connection, so the next
    login reads the file), log in from a second terminal, and only then close the first.
@@ -185,11 +192,14 @@ ssh -i ~/.ssh/id_mldsa44_ed25519 -o IdentitiesOnly=yes user@host true
 Search the code (outside `node_modules` and vendored folders):
 
 ```bash
-rg -n -i 'ES256|ES256K|EdDSA|Ed25519|secp256k1|secp256r1|prime256v1|P-256|ECDSA|ECDH|X25519|curve25519|tweetnacl|libsodium|noble/curves|@noble/ed25519|elliptic' \
-  --glob '!**/node_modules/**' --glob '!**/vendor/**' --glob '!**/*.lock'
+rg -n -o -i 'ES256K?|EdDSA|Ed25519|secp256k1|secp256r1|prime256v1|P-256|ECDSA|ECDH|X25519|curve25519|tweetnacl|libsodium|noble/curves|@noble/ed25519|elliptic' \
+  --glob '!**/node_modules/**' --glob '!**/vendor/**' --glob '!**/*.lock' \
+  --glob '!**/.env*' --glob '!**/*.pem' --glob '!**/*.key' --glob '!**/*.p12' --glob '!**/secrets*'
 ```
 
-Without ripgrep: `grep -rniE '<same pattern>' . --exclude-dir=node_modules --exclude-dir=vendor`.
+`-o` prints the match, not the line: a `.env` or config line such as
+`ED25519_SIGNER_SECRET=...` would otherwise land in the transcript. Without ripgrep:
+`grep -rnoiE '<same pattern>' . --exclude-dir=node_modules --exclude-dir=vendor --exclude='.env*' --exclude='*.pem' --exclude='*.key'`.
 
 | Found | What to do |
 |---|---|
@@ -209,6 +219,7 @@ No migration exists yet for Bitcoin or Ethereum. What helps meanwhile:
   until it spends; Taproot (`bc1p...`) and P2PK show it from the start. Do not reuse an
   address after spending from it.
 - An Ethereum account that has sent a transaction has an effectively public key.
+- Solana and other chains whose address is an Ed25519 public key expose it from the first day.
 - Never paste a seed phrase into a site, a chat or an agent. Follow the wallet maker's own
   migration guidance when it comes.
 

@@ -1,8 +1,10 @@
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -32,6 +34,11 @@ class SshClientRules(unittest.TestCase):
         self.assertEqual(f.level, "ACT")
         self.assertIn("ecdh-sha2-nistp256", f.text)
         self.assertEqual(f.fix, "ssh-client-kex")
+
+    def test_crypto_conf_clears_once_the_user_file_overrides_it(self):
+        f = rules.crypto_conf_finding(APPLE_CONF, "mlkem768x25519-sha256")
+        self.assertEqual(f.level, "INFO")
+        self.assertIn("overridden", f.text)
 
     def test_crypto_conf_that_keeps_a_hybrid_first_is_fine(self):
         self.assertIsNone(rules.crypto_conf_finding("KexAlgorithms ^mlkem768x25519-sha256\n"))
@@ -77,6 +84,9 @@ class SshClientRules(unittest.TestCase):
         server_fault = rules.ssh_server_findings("h", "curve25519-sha256", False, "")
         self.assertEqual(server_fault[0].fix, "sshd")
         self.assertEqual(rules.ssh_server_findings("h", "mlkem768x25519-sha256", True, "")[0].level, "OK")
+        self.assertEqual(rules.ssh_server_findings("h", "", None, "")[0].level, "CHECK")
+        self.assertEqual(rules.ssh_server_findings("h", "curve25519-sha256", None, "")[0].fix, "update")
+        self.assertEqual(rules.ssh_server_findings("h", kex, True, hk)[1].level, "INFO")
 
 
 class KeyRules(unittest.TestCase):
@@ -131,7 +141,7 @@ class TlsRules(unittest.TestCase):
     def test_tls_libraries(self):
         self.assertEqual(rules.tls_lib_finding("x", "OpenSSL 3.5.9").level, "OK")
         self.assertEqual(rules.tls_lib_finding("x", "OpenSSL 4.1.0").level, "OK")
-        self.assertEqual(rules.tls_lib_finding("x", "OpenSSL 3.0.13").level, "ACT")
+        self.assertEqual(rules.tls_lib_finding("x", "OpenSSL 3.0.13").level, "CHECK")
         self.assertEqual(rules.tls_lib_finding("x", "LibreSSL 3.3.6").level, "CHECK")
         self.assertEqual(rules.go_finding("go version go1.24.1 linux/amd64").level, "OK")
         self.assertEqual(rules.go_finding("go version go1.23.4 darwin/arm64").level, "ACT")
@@ -143,6 +153,12 @@ class TlsRules(unittest.TestCase):
         good = rules.chain_findings("h", [("h", "EC", "P-256"), ("YE1", "EC", "P-384")])
         self.assertEqual([f.level for f in good], ["INFO", "OK"])
         self.assertEqual(rules.chain_findings("h", [])[0].level, "CHECK")
+        leaf_only = rules.chain_findings("h", [("h", "RSA", 2048)])
+        self.assertEqual([f.level for f in leaf_only], ["CHECK"])
+
+    def test_fix_order_follows_the_plan(self):
+        found = ["keys", "sshd", "secrets", "ssh-client-kex"]
+        self.assertEqual(sorted(found, key=rules.FIX_ORDER.index), ["ssh-client-kex", "secrets", "sshd", "keys"])
 
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
     def test_parses_real_openssl_certificate_text(self):
@@ -159,6 +175,62 @@ class TlsRules(unittest.TestCase):
                 results[name] = rules.parse_x509_text(text)
         self.assertEqual(results["ec"], ("EC", "P-256"))
         self.assertEqual(results["rsa"], ("RSA", 3072))
+
+
+@unittest.skipUnless(probes.pq_openssl(), "needs OpenSSL 3.5+")
+class TlsProbeAgainstLocalServers(unittest.TestCase):
+    """tls_pq must not report a classical handshake as post-quantum (a TLS 1.2 fallback did once)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.openssl = probes.pq_openssl()
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.key, cls.crt = os.path.join(cls.tmp.name, "k.pem"), os.path.join(cls.tmp.name, "c.pem")
+        subprocess.run([cls.openssl, "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-keyout", cls.key,
+                        "-out", cls.crt, "-subj", "/CN=localhost", "-days", "1"], check=True, capture_output=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def serve(self, *extra):
+        port = free_port()
+        proc = subprocess.Popen([self.openssl, "s_server", "-accept", f"127.0.0.1:{port}", "-cert", self.crt,
+                                 "-key", self.key, "-www", *extra], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        for _ in range(50):
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        return proc, port
+
+    def check(self, extra, expected):
+        proc, port = self.serve(*extra)
+        try:
+            self.assertIs(probes.tls_pq("127.0.0.1", self.openssl, port), expected)
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+    def test_tls12_only_server_is_reachable_but_classical(self):
+        self.check(["-tls1_2"], False)
+
+    def test_classical_groups_only_is_refused(self):
+        self.check(["-groups", "X25519:P-256"], False)
+
+    def test_default_server_negotiates_the_hybrid(self):
+        self.check([], True)
+
+    def test_nothing_listening_is_unknown_not_classical(self):
+        self.assertIsNone(probes.tls_pq("127.0.0.1", self.openssl, free_port()))
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 class Cli(unittest.TestCase):

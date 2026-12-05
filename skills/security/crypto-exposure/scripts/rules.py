@@ -15,6 +15,9 @@ PQ_KEX = (
 )
 PQ_SIG = ("ssh-mldsa44-ed25519",)
 CHROME_P256_CA_DATE = "2027-03-15"
+# The order of SKILL.md's plan: the summary lists fixes in this order, not in the order found.
+FIX_ORDER = ("ssh-client-kex", "update", "tls-clients", "vpn", "secrets", "sshd", "servers", "certs",
+             "keys", "hybrid-keys", "gpg", "projects", "wallets", "watch")
 
 
 class Finding(NamedTuple):
@@ -82,14 +85,18 @@ def tailscale_finding(version: str) -> Finding:
     return Finding("ACT", f"tailscale {v[0]}.{v[1]}: post-quantum tunnels need 1.106+ on both peers", "vpn")
 
 
-def crypto_conf_finding(text: str) -> Optional[Finding]:
-    """macOS ships /etc/ssh/crypto.conf, included by ssh_config and sshd_config."""
+def crypto_conf_finding(text: str, effective_first: str = "") -> Optional[Finding]:
+    """macOS ships /etc/ssh/crypto.conf, included by ssh_config and sshd_config.
+    effective_first: the head of `ssh -G`; when a hybrid leads, the user file already overrides it."""
     for line in (text or "").splitlines():
         m = re.match(r"\s*KexAlgorithms\s+(\S+)", line)
         if not m:
             continue
         value = m.group(1)
         head = value.lstrip("^+-").split(",")[0]
+        if effective_first in PQ_KEX and head not in PQ_KEX:
+            return Finding("INFO", f"/etc/ssh/crypto.conf asks for {head} first; overridden here "
+                           f"(effective list starts with {effective_first})")
         if value.startswith("^") and head not in PQ_KEX:
             return Finding("ACT", f"/etc/ssh/crypto.conf puts {head} at the head of every ssh connection "
                            "(macOS default)", "ssh-client-kex")
@@ -144,23 +151,28 @@ def gpg_finding(kind: str, algo: str, bits: int, curve: str) -> Finding:
         return Finding("OK", f"{label}: post-quantum composite encryption ({curve or algo})")
     if algo == "RSA":
         return key_finding(label, "RSA", bits)
+    if algo == "DSA":
+        return Finding("ACT", f"{label}: DSA, broken by any measure", "gpg")
     if algo in ("EdDSA", "ECDH", "ECDSA"):
-        if c in ("nistp384", "nistp521", "brainpoolp384r1", "brainpoolp512r1"):
+        if c in ("nistp384", "nistp521"):
             return Finding("OK", f"{label}: {algo} {curve} (acceptable as an interim)")
-        return Finding("CHECK", f"{label}: {algo} {curve or '?'} (256-bit curve, in the flagged family)", "gpg")
+        return Finding("CHECK", f"{label}: {algo} {curve or '?'} (a curve other than P-384/P-521: on the NSA's "
+                       "flag list)", "gpg")
     return Finding("CHECK", f"{label}: {algo} {bits}", "gpg")
 
 
 def tls_lib_finding(name: str, version: str) -> Finding:
     """Does this TLS library offer X25519MLKEM768? OpenSSL 3.5+ does by default; LibreSSL does not."""
     v = version or ""
-    if "LibreSSL" in v or "BoringSSL" in v:
-        return Finding("CHECK", f"{name}: {v} (no ML-KEM hybrid in this build: clients using it stay classical)", "tls-clients")
+    if "BoringSSL" in v:
+        return Finding("INFO", f"{name}: {v} (X25519MLKEM768 depends on the build)")
+    if "LibreSSL" in v:
+        return Finding("CHECK", f"{name}: {v} (no ML-KEM hybrid here: clients using it stay classical)", "tls-clients")
     m = re.search(r"OpenSSL (\d+)\.(\d+)", v)
     if m and (int(m.group(1)), int(m.group(2))) >= (3, 5):
         return Finding("OK", f"{name}: {v} (offers X25519MLKEM768)")
     if m:
-        return Finding("ACT", f"{name}: {v} (no ML-KEM: 3.5+ needed)", "tls-clients")
+        return Finding("CHECK", f"{name}: {v} (no ML-KEM before 3.5: clients using it stay classical)", "tls-clients")
     return Finding("INFO", f"{name}: {v or 'unknown'}")
 
 
@@ -180,19 +192,22 @@ def parse_ssh_kex_line(verbose: str) -> tuple:
     return (kex.group(1) if kex else "", hk.group(1) if hk else "")
 
 
-def ssh_server_findings(host: str, negotiated: str, pq_ok: bool, hostkey: str) -> list:
+def ssh_server_findings(host: str, negotiated: str, pq_ok, hostkey: str) -> list:
+    """pq_ok: True or False from a retry limited to hybrids, None when this client knows none."""
     out = []
+    if not negotiated:
+        return [Finding("CHECK", f"{host}: no key exchange seen (unreachable, DNS, or only via a jump host)")]
     if negotiated in PQ_KEX:
         out.append(Finding("OK", f"{host}: default connection negotiates {negotiated}"))
     elif pq_ok:
         out.append(Finding("ACT", f"{host}: server supports post-quantum but this client negotiates "
                            f"{negotiated or '?'}", "ssh-client-kex"))
+    elif pq_ok is None:
+        out.append(Finding("ACT", f"{host}: negotiated {negotiated}, and this client knows no hybrid to test", "update"))
     else:
-        out.append(Finding("ACT", f"{host}: no post-quantum key exchange on the server ({negotiated or '?'})", "sshd"))
-    if hostkey and "rsa" in hostkey:
-        out.append(Finding("INFO", f"{host} host key: {hostkey} (size not shown by the handshake)"))
-    elif hostkey:
-        out.append(key_finding(f"{host} host key", hostkey, 0))
+        out.append(Finding("ACT", f"{host}: no post-quantum key exchange on the server ({negotiated})", "sshd"))
+    if hostkey:
+        out.append(Finding("INFO", f"{host} host key: {hostkey} (the server's own key: its owner migrates it)"))
     return out
 
 
@@ -228,7 +243,9 @@ def chain_findings(host: str, chain: list) -> list:
                                f"such chains on {CHROME_P256_CA_DATE}", "certs"))
         elif p256:
             out.append(Finding("INFO", f"{host}: leaf key is P-256 (not covered by Chrome's rule, migration encouraged)", "certs"))
-    if not any(f.level == "ACT" for f in out):
-        names = " > ".join(f"{cn} ({alg} {size})" for cn, alg, size in chain)
+    names = " > ".join(f"{cn} ({alg} {size})" for cn, alg, size in chain)
+    if len(chain) == 1:
+        out.append(Finding("CHECK", f"{host}: the server sent no intermediate, so the CA key was not seen: {names}", "certs"))
+    elif not any(f.level == "ACT" for f in out):
         out.append(Finding("OK", f"{host}: no P-256 CA in the chain sent: {names}"))
     return out

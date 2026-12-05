@@ -9,7 +9,7 @@ itself), **probable** (a reading shared by named experts, not confirmed), **unkn
 | Date | Who | What | Tag |
 |---|---|---|---|
 | 2026-11-30 | Anthropic | Four papers on a quantum attack against module lattices (the math under ML-KEM and ML-DSA). Galactic: slower than known attacks at real sizes, needs a quantum computer nobody can build. | confirmed, no practical threat |
-| 2026-12-02 | NSA (advisory "Immediate Actions to Push Toward Post-Quantum", with ONCD and CISA) | Inventory and flag DSA, every elliptic curve other than P-384 or P-521 for ECDH or ECDSA, EdDSA, deprecated DH groups, pairing-based crypto. RSA is not flagged; roots at RSA 3072 or P-384. Hybrid key exchange allowed. No deadline but "immediately". Cites recent AI-lab discoveries. | confirmed (quoted by Valsorda and CSO; the PDF itself returned 403 to us) |
+| 2026-12-02 | NSA (advisory "Immediate Actions to Push Toward Post-Quantum", with ONCD and CISA) | Inventory and flag DSA, every elliptic curve other than P-384 or P-521 for ECDH or ECDSA, EdDSA, deprecated DH groups, pairing-based crypto. RSA is not flagged; roots at RSA 3072 or P-384. Hybrid key exchange allowed. No deadline but "immediately". Cites recent AI-lab discoveries. | reported (quoted by Valsorda and CSO; the PDF returns 403 to automated fetches) |
 | 2026-12-02 / 04 | Filippo Valsorda | Reads it as "256-bit elliptic curves (P-256 and Curve25519/X25519/Ed25519) are likely broken or significantly weaker than we thought", probably by a classical attack, maybe barely practical. Priority: post-quantum confidentiality now, post-quantum authentication "went from a later thing to a now thing". RSA 3072 or P-384 only as a stopgap. | probable |
 | 2026-12-03 | Chrome Security | Plans to stop trusting CA keys using ECDSA P-256 on 2027-03-15 (full-page interstitial). Leaf keys not covered, migration encouraged. Turn on X25519MLKEM768. | confirmed |
 | 2026-12-03 | Tailscale | 1.106 adds an ML-KEM-768 exchange on top of WireGuard between peers on 1.106+; control plane still X25519. | confirmed |
@@ -50,8 +50,9 @@ itself), **probable** (a reading shared by named experts, not confirmed), **unkn
 ## Measured on one Mac (macOS 27.0.1, OpenSSH 10.3p1), 2026-12-05
 
 - `/etc/ssh/crypto.conf -> crypto/apple.conf` holds `KexAlgorithms ^ecdh-sha2-nistp256`
-  and is included by both `ssh_config.d/100-macos.conf` and `sshd_config.d/100-macos.conf`
-  (a FIPS choice: Apple's OpenSSH reaches its validated corecrypto only for NIST curves).
+  and is included by both `ssh_config.d/100-macos.conf` and `sshd_config.d/100-macos.conf`.
+  Its header says it favours "higher-performance FIPS algorithms" (inference: a FIPS
+  choice, as in the DISA STIG for macOS that pins `ecdh-sha2-nistp256`).
 - `ssh -G github.com` starts with `ecdh-sha2-nistp256`; a connection to GitHub negotiated
   `ecdh-sha2-nistp256`. Forcing `-o KexAlgorithms=mlkem768x25519-sha256`: GitHub accepts it.
 - With `-o 'KexAlgorithms=^mlkem768x25519-sha256,sntrup761x25519-sha512'` (same precedence
@@ -73,7 +74,7 @@ itself), **probable** (a reading shared by named experts, not confirmed), **unkn
 - https://blog.google/security/keeping-https-connections-safe-in-chrome/
 - https://ctlogs.dev/blog/post-quantum-tls-certificates
 - https://github.com/orgs/community/discussions/214623
-- https://blog.github.com/changelog/2026-09-22-security-improvements-for-ssh/
+- https://github.blog/changelog/2026-09-22-security-improvements-for-ssh
 - https://lists.mindrot.org/pipermail/openssh-unix-dev/2026-October/042798.html
 - https://www.openssh.org/pq.html
 - https://man.openbsd.org/ssh_config

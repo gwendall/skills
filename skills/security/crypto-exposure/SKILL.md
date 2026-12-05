@@ -9,9 +9,9 @@ metadata: {"version":"1.0.0","updated":"2026-12-05","author":"gwendall","opencla
 
 In December 2026 the NSA told everyone to inventory and leave every elliptic curve but
 P-384 and P-521, and Anthropic and OpenAI said their models found weaknesses in "some of
-the cryptography that protects the internet". Nobody has named the algorithm. The shared
-reading (Valsorda, Schneier's source) is that 256-bit curves are weakened, probably by a
-classical attack. This skill measures what a machine still depends on and walks the user
+the cryptography that protects the internet". Nobody has named the algorithm. The reading
+shared by cryptographers (Valsorda; Schneier relays an unconfirmed source on P-256) is that
+256-bit curves are weakened, probably by a classical attack. This skill measures what a machine still depends on and walks the user
 through the fixes, most valuable first, without changing anything on its own.
 
 ## First: is this page still current?
@@ -70,8 +70,9 @@ files exist (stat only, never opened), and desktop wallet folders. Each finding 
 
 macOS 27.0.1, OpenSSH 10.3p1 (2026-12-05). `local` flagged the `crypto.conf` trap; an ssh
 connection to GitHub negotiated `ecdh-sha2-nistp256`. With
-`-o 'KexAlgorithms=^mlkem768x25519-sha256,sntrup761x25519-sha512'` (the precedence of
-`~/.ssh/config`), the same connection negotiated `mlkem768x25519-sha256`. `local --probe`
+`-o 'KexAlgorithms=^mlkem768x25519-sha256,sntrup761x25519-sha512'` (a command-line option
+wins over every file; the same line at the top of `~/.ssh/config` wins over the system
+files, since ssh keeps the first value it reads), it negotiated `mlkem768x25519-sha256`. `local --probe`
 found six credential files; three of their services (GitHub API, Fly.io, Stripe) refused
 the post-quantum TLS group, so those tokens went first in the rotation.
 
@@ -80,7 +81,11 @@ the post-quantum TLS group, so those tokens went first in the rotation.
 - The audit is read-only. Change one thing at a time: show the exact diff, keep a dated
   copy of the file, get a yes, then run the same probe again and quote before and after.
 - Never open, print, copy or upload a private key, a token, a `.env` file or a seed
-  phrase, and never ask for a seed phrase. Key types come from public keys only.
+  phrase, and never ask for a seed phrase. Key types come from public keys only; code
+  searches print matches (`-o`) and skip `.env`, `*.pem` and `*.key` files.
+- `ssh` probes connect without logging in and switch off the user's ProxyJump,
+  ProxyCommand and RemoteCommand; `ssh -G` still evaluates `Match exec` lines of the
+  user's config, so read them first on a machine you do not know.
 - Write only algorithm names that `ssh -Q kex` (or `ssh -Q key`) lists on that machine,
   in `ssh_config` and `sshd_config` alike: before 9.9 an unknown name stops ssh, and stops
   sshd from starting. Never put such a line in a config synced to other machines.

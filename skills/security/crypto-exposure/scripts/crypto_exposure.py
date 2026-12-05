@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import sys
 from collections import Counter
 
@@ -39,11 +40,13 @@ def summary() -> None:
     section("Summary")
     print(f"  ACT {TALLY['ACT']}  CHECK {TALLY['CHECK']}  OK {TALLY['OK']}  INFO {TALLY['INFO']}")
     if FIXES:
-        print("  fixes to read, in this order: " + ", ".join(FIXES))
+        ordered = sorted(FIXES, key=lambda f: rules.FIX_ORDER.index(f) if f in rules.FIX_ORDER else len(rules.FIX_ORDER))
+        print("  fixes to read, in this order: " + ", ".join(ordered))
 
 
 def local(args: list) -> None:
-    host = args[args.index("--ssh-host") + 1] if "--ssh-host" in args else "github.com"
+    i = args.index("--ssh-host") if "--ssh-host" in args else -1
+    host = args[i + 1] if 0 <= i < len(args) - 1 else "github.com"
     probe = "--probe" in args
     section("Machine")
     mac = platform.mac_ver()[0]
@@ -53,12 +56,12 @@ def local(args: list) -> None:
     section(f"SSH client (effective settings for {host})")
     for f in rules.openssh_findings(rules.parse_openssh_version(probes.ssh_version())):
         show(f)
-    conf_finding = rules.crypto_conf_finding(probes.read_small("/etc/ssh/crypto.conf"))
+    conf = probes.ssh_effective(host)
+    effective = [k for k in conf.get("kexalgorithms", "").split(",") if k]
+    conf_finding = rules.crypto_conf_finding(probes.read_small("/etc/ssh/crypto.conf"), effective[0] if effective else "")
     if conf_finding:
         show(conf_finding)
-    conf = probes.ssh_effective(host)
-    show(rules.ssh_client_kex_finding([k for k in conf.get("kexalgorithms", "").split(",") if k],
-                                      probes.ssh_supported_kex()))
+    show(rules.ssh_client_kex_finding(effective, probes.ssh_supported_kex()))
     if conf.get("warnweakcrypto", "").startswith("no"):
         show(Finding("CHECK", f"WarnWeakCrypto is '{conf['warnweakcrypto']}': ssh will not warn on a classical "
                      "key exchange", "ssh-client-kex"))
@@ -100,8 +103,9 @@ def local(args: list) -> None:
     for rel, what, host_ in found:
         if probe and openssl and host_:
             pq = probes.tls_pq(host_, openssl)
-            level, note = ("INFO", "takes post-quantum TLS") if pq else ("ACT", "classical TLS only: rotate first, "
-                                                                          "shortest lifetime")
+            level, note = {True: ("INFO", "takes post-quantum TLS (if the tool that sends it does too)"),
+                           False: ("ACT", "classical TLS only: rotate first, shortest lifetime"),
+                           None: ("CHECK", "unreachable from here (offline or proxy): not measured")}[pq]
             show(Finding(level, f"~/{rel}: {what}; {host_} {note}", "secrets"))
         else:
             show(Finding("CHECK", f"~/{rel}: {what}" + (f" (sent to {host_})" if host_ else ""), "secrets"))
@@ -129,8 +133,11 @@ def tls(hosts: list) -> None:
     for host in hosts:
         section(host)
         if openssl and probes.pq_openssl():
-            show(Finding("OK", f"{host}: accepts X25519MLKEM768") if probes.tls_pq(host, openssl) else
-                 Finding("ACT", f"{host}: no post-quantum key exchange (recordings of this traffic are exposed)", "servers"))
+            pq = probes.tls_pq(host, openssl)
+            show({True: Finding("OK", f"{host}: negotiates X25519MLKEM768"),
+                  False: Finding("ACT", f"{host}: no post-quantum key exchange (recordings of this traffic are "
+                                 "exposed)", "servers"),
+                  None: Finding("CHECK", f"{host}: no TLS connection (unreachable, wrong name, proxy)")}[pq])
         for f in rules.chain_findings(host, probes.tls_chain(host, openssl) if openssl else []):
             show(f)
     summary()
@@ -139,13 +146,20 @@ def tls(hosts: list) -> None:
 def ssh(host: str) -> None:
     section(host)
     negotiated, hostkey = rules.parse_ssh_kex_line(probes.ssh_probe(host))
-    pq_try, _ = rules.parse_ssh_kex_line(probes.ssh_probe(host, ",".join(rules.PQ_KEX[:2])))
-    for f in rules.ssh_server_findings(host, negotiated, pq_try in rules.PQ_KEX, hostkey):
+    line = rules.suggest_kex_line(probes.ssh_supported_kex())
+    pq_ok = None
+    if line and negotiated and negotiated not in rules.PQ_KEX:
+        pq_try, _ = rules.parse_ssh_kex_line(probes.ssh_probe(host, line.split("^", 1)[1]))
+        pq_ok = pq_try in rules.PQ_KEX
+    for f in rules.ssh_server_findings(host, negotiated, pq_ok, hostkey):
         show(f)
     summary()
 
 
 def github(user: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", user):
+        print(f"not a GitHub username: {user!r}")
+        return
     section(f"github.com/{user}.keys")
     try:
         keys = probes.github_keys(user)

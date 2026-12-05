@@ -6,6 +6,7 @@ from `ssh-keygen -l` on public keys and `ssh-add -l`; secret files are only stat
 from __future__ import annotations
 
 import os
+import platform
 import shutil
 import socket
 import ssl
@@ -24,7 +25,7 @@ SECRET_FILES = [
     (".netrc", "netrc credentials", ""),
     (".npmrc", "npm token (if it holds _authToken)", "registry.npmjs.org"),
     (".fly/config.yml", "Fly.io token", "api.machines.dev"),
-    (".aws/credentials", "AWS keys", "sts.amazonaws.com"),
+    (".aws/credentials", "AWS keys (SigV4: the secret key itself never crosses the network)", ""),
     (".config/gcloud/credentials.db", "Google Cloud credentials", "oauth2.googleapis.com"),
     (".kube/config", "Kubernetes credentials", ""),
     (".docker/config.json", "Docker registry credentials", ""),
@@ -49,11 +50,15 @@ OPENSSL_CANDIDATES = [
 ]
 
 
+# Run from / so project pins (go.mod toolchain, .nvmrc, volta) never trigger a download.
+SAFE_ENV = {**os.environ, "GOTOOLCHAIN": "local"}
+
+
 def run(cmd: list, timeout: int = 15, stdin_text: str = None) -> tuple:
     """(returncode, stdout, stderr); never raises, never waits on a terminal."""
     try:
         p = subprocess.run(cmd, input=stdin_text, stdin=None if stdin_text is not None else subprocess.DEVNULL,
-                           capture_output=True, text=True, timeout=timeout)
+                           capture_output=True, text=True, timeout=timeout, cwd="/", env=SAFE_ENV)
         return p.returncode, p.stdout, p.stderr
     except (OSError, subprocess.TimeoutExpired) as e:
         return 127, "", str(e)
@@ -141,9 +146,11 @@ def git_signing() -> tuple:
 
 
 def gpg_secret_keys() -> str:
-    if not shutil.which("gpg"):
+    """Only where GnuPG is already set up, and without starting gpg-agent or keyboxd."""
+    home = os.environ.get("GNUPGHOME") or str(HOME / ".gnupg")
+    if not shutil.which("gpg") or not os.path.isdir(home):
         return ""
-    _, out, _ = run(["gpg", "--batch", "--list-secret-keys", "--with-colons"])
+    _, out, _ = run(["gpg", "--batch", "--no-autostart", "--list-secret-keys", "--with-colons"])
     return out
 
 
@@ -187,16 +194,24 @@ def tls_libs() -> list:
 
 
 def go_version() -> str:
-    if not shutil.which("go"):
+    """Read GOROOT/VERSION next to the go binary instead of running go (which may download)."""
+    go = shutil.which("go")
+    if not go:
         return ""
-    _, out, _ = run(["go", "version"], timeout=10)
-    return out.strip()
+    root = Path(os.path.realpath(go)).parent.parent
+    first = read_small(str(root / "VERSION")).splitlines()
+    return first[0].strip() if first else "go (version not read: shim or custom layout)"
 
 
-def tls_pq(host: str, openssl: str, port: int = 443) -> bool:
-    rc, out, _ = run([openssl, "s_client", "-connect", f"{host}:{port}", "-servername", host,
-                      "-groups", "X25519MLKEM768"], timeout=15)
-    return rc == 0 and "CONNECTED" in out
+def tls_pq(host: str, openssl: str, port: int = 443):
+    """True: the server negotiated X25519MLKEM768. False: it is reachable but refused it.
+    None: no TLS connection at all (offline, proxy, DNS), which says nothing about the server."""
+    base = [openssl, "s_client", "-connect", f"{host}:{port}", "-servername", host]
+    rc, out, _ = run(base + ["-tls1_3", "-groups", "X25519MLKEM768"], timeout=15)
+    if "Negotiated TLS1.3 group: X25519MLKEM768" in out:
+        return True
+    rc, out, _ = run(base, timeout=15)
+    return False if "BEGIN CERTIFICATE" in out or "Server certificate" in out else None
 
 
 def tls_chain(host: str, openssl: str, port: int = 443) -> list:
@@ -217,7 +232,9 @@ def ssh_probe(host: str, kex: str = "") -> str:
     cmd = ["ssh", "-v", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ControlPath=none",
            "-o", "UserKnownHostsFile=/dev/null", "-o", "StrictHostKeyChecking=no",
            "-o", "PubkeyAuthentication=no", "-o", "PasswordAuthentication=no",
-           "-o", "KbdInteractiveAuthentication=no", "-o", "GSSAPIAuthentication=no"]
+           "-o", "KbdInteractiveAuthentication=no", "-o", "GSSAPIAuthentication=no",
+           "-o", "ProxyJump=none", "-o", "ProxyCommand=none", "-o", "RemoteCommand=none",
+           "-o", "RequestTTY=no", "-o", "PermitLocalCommand=no"]
     if kex:
         cmd += ["-o", f"KexAlgorithms={kex}"]
     _, out, err = run(cmd + [host, "true"], timeout=20)
@@ -246,9 +263,15 @@ def wallets() -> list:
 
 
 def sshd_listening() -> bool:
-    """Something accepts connections on port 22 of this machine (sshd, Remote Login on macOS)."""
-    try:
-        with socket.create_connection(("127.0.0.1", 22), timeout=1):
-            return True
-    except OSError:
-        return False
+    """An ssh server runs here: Remote Login on macOS, an sshd process, or port 22 open locally."""
+    if platform.system() == "Darwin" and run(["launchctl", "print", "system/com.openssh.sshd"], timeout=5)[0] == 0:
+        return True
+    if shutil.which("pgrep") and run(["pgrep", "-x", "sshd"], timeout=5)[0] == 0:
+        return True
+    for addr in ("127.0.0.1", "::1"):
+        try:
+            with socket.create_connection((addr, 22), timeout=1):
+                return True
+        except OSError:
+            pass
+    return False
