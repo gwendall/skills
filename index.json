@@ -1,7 +1,7 @@
 {
-  "generated": "2026-11-16T02:22:36",
+  "generated": "2026-12-05T23:30:57",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
-  "count": 11,
+  "count": 12,
   "skills": [
     {
       "name": "ci-cost-monorepo",
@@ -251,6 +251,53 @@
           "path": "skills/operations/project-watch/references/scheduling.md",
           "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/operations/project-watch/references/scheduling.md",
           "role": "reference"
+        }
+      ]
+    },
+    {
+      "name": "crypto-exposure",
+      "category": "security",
+      "description": "Find what on a machine, its servers and its projects still relies on 256-bit elliptic curves (P-256, X25519, Ed25519, secp256k1) or a classical key exchange, after the December 2026 NSA advisory and the Anthropic/OpenAI disclosure, then fix it in order with the user's consent - post-quantum SSH key exchange (including the macOS crypto.conf trap that puts ecdh-sha2-nistp256 first), updates, targeted secret rotation, server TLS and sshd, keys, certificates (Chrome's P-256 CA distrust on 2027-03-15), code (JWT ES256/EdDSA, webhooks, SIWE, passkeys) and wallets. Read-only audit script for macOS and Linux. Use when someone asks whether their machine is at risk from the elliptic-curve or quantum news, what to do after the NSA advisory, whether Ed25519 or P-256 is broken, how to rotate SSH keys or secrets, or how to prepare a server or a project for post-quantum. Triggers on \"post-quantum\", \"quantum-safe\", \"NSA advisory\", \"P-256 broken\", \"Ed25519 broken\", \"harvest now decrypt later\", \"ML-KEM\", \"mlkem768x25519\", \"X25519MLKEM768\", \"rotate my secrets\", \"is my machine at risk\", \"risque quantique\", \"post-quantique\".",
+      "version": "1.0.0",
+      "updated": "2026-12-05",
+      "compatibility": "macOS and Linux. python3 (3.9+), ssh and ssh-keygen; OpenSSL 3.5+ for the TLS checks (brew install openssl@3 on macOS). The script is read-only and changes nothing. Windows is not covered.",
+      "requires": {
+        "bins": [
+          "python3",
+          "ssh"
+        ]
+      },
+      "emoji": "lock",
+      "files": [
+        {
+          "path": "skills/security/crypto-exposure/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/security/crypto-exposure/SKILL.md",
+          "role": "skill"
+        },
+        {
+          "path": "skills/security/crypto-exposure/references/fixes.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/security/crypto-exposure/references/fixes.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/security/crypto-exposure/references/state-of-play.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/security/crypto-exposure/references/state-of-play.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/security/crypto-exposure/scripts/crypto_exposure.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/security/crypto-exposure/scripts/crypto_exposure.py",
+          "role": "script"
+        },
+        {
+          "path": "skills/security/crypto-exposure/scripts/probes.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/security/crypto-exposure/scripts/probes.py",
+          "role": "script"
+        },
+        {
+          "path": "skills/security/crypto-exposure/scripts/rules.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/security/crypto-exposure/scripts/rules.py",
+          "role": "script"
         }
       ]
     },
