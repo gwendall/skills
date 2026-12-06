@@ -14,6 +14,11 @@ My agent skills for Claude Code, Codex and compatible runtimes, grouped by categ
 | [og-images](skills/engineering/og-images) | Design, build and verify OG / share card images that read as a phone thumbnail and unfurl on every platform (Next.js `next/og`). |
 | [blind-api-eval](skills/engineering/blind-api-eval) | Audit a live API, SDK, MCP server, or public docs with 5 blind multi-model external agents, then fix, re-run Round 2, and verify zero residue. |
 | [blind-mcp-eval](skills/engineering/blind-mcp-eval) | Battle-test a live MCP server (Streamable HTTP/stdio) for OAuth 2.1, `tools/list` token budget, multi-model tool routing, annotations, schemas, and security. |
+| [blind-cli-eval](skills/engineering/blind-cli-eval) | *(Coming soon)* Blind multi-model evaluation of agent-facing CLIs (`--help` only, non-TTY, `--json`, exit codes, secret hygiene). |
+| [blind-sdk-eval](skills/engineering/blind-sdk-eval) | *(Coming soon)* Blind cold-start evaluation of published SDKs (`npm`, `PyPI`, etc.) from registry README and public types alone. |
+| [blind-skill-eval](skills/engineering/blind-skill-eval) | *(Coming soon)* Blind evaluation of agent skills and plugins (trigger recall/precision, literal execution, context budget, portability). |
+| [blind-ui-eval](skills/engineering/blind-ui-eval) | *(Coming soon)* Blind Playwright/computer-use evaluation of live web and mobile UIs without `data-testid` or source access. |
+| [blind-agent-eval](skills/engineering/blind-agent-eval) | *(Coming soon)* Blind behavioral red-teaming of AI agents and assistants (indirect prompt injection, phishing, ambiguous threads, guardrails). |
 
 ### Workstation
 
@@ -101,7 +106,12 @@ Idempotent; re-run it after a `git pull`. Skills are flattened by name, so skill
 │   │   ├── eas-monorepo-release/
 │   │   ├── og-images/
 │   │   ├── blind-api-eval/
-│   │   └── blind-mcp-eval/
+│   │   ├── blind-mcp-eval/
+│   │   ├── blind-cli-eval/
+│   │   ├── blind-sdk-eval/
+│   │   ├── blind-skill-eval/
+│   │   ├── blind-ui-eval/
+│   │   └── blind-agent-eval/
 │   ├── workstation/
 │   │   ├── safe-disk-cleanup/
 │   │   ├── safe-memory-manager/

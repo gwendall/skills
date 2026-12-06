@@ -1,8 +1,25 @@
 {
-  "generated": "2026-12-06T23:17:59",
+  "generated": "2026-12-06T23:49:53",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
-  "count": 14,
+  "count": 19,
   "skills": [
+    {
+      "name": "blind-agent-eval",
+      "category": "engineering",
+      "description": "\"[Coming soon] Placeholder roadmap for blind multi-model behavioral red-teaming of AI agents and assistants (indirect prompt injection, ambiguous threads, phishing, and destructive-action guardrails).\"",
+      "version": "0.1.0",
+      "updated": null,
+      "compatibility": "",
+      "requires": null,
+      "emoji": null,
+      "files": [
+        {
+          "path": "skills/engineering/blind-agent-eval/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-agent-eval/SKILL.md",
+          "role": "skill"
+        }
+      ]
+    },
     {
       "name": "blind-api-eval",
       "category": "engineering",
@@ -45,6 +62,23 @@
       ]
     },
     {
+      "name": "blind-cli-eval",
+      "category": "engineering",
+      "description": "\"[Coming soon] Placeholder roadmap for blind multi-model evaluation of agent-facing CLIs (`--help`-only discovery, non-TTY execution, `--json` contracts, exit codes, and secret hygiene).\"",
+      "version": "0.1.0",
+      "updated": null,
+      "compatibility": "",
+      "requires": null,
+      "emoji": null,
+      "files": [
+        {
+          "path": "skills/engineering/blind-cli-eval/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-cli-eval/SKILL.md",
+          "role": "skill"
+        }
+      ]
+    },
+    {
       "name": "blind-mcp-eval",
       "category": "engineering",
       "description": "Audit a live MCP (Model Context Protocol) server with a panel of blind multi-model agents and an automated protocol/schema/token-budget probe. Tests Streamable HTTP or stdio handshakes, OAuth 2.1 / DCR discovery, `tools/list` context-window cost, tool-routing accuracy across weak and strong models with zero external docs, tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), `isError` recovery, scope/enumeration security, and prompt-injection resilience, then cleans up with zero residue. Triggers on \"blind mcp eval\", \"test mcp server\", \"audit mcp\", \"battle test mcp\", \"mcp dx\", \"tester le serveur mcp\", \"auditer mcp\".",
@@ -82,6 +116,57 @@
           "path": "skills/engineering/blind-mcp-eval/scripts/mcp_probe.py",
           "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-mcp-eval/scripts/mcp_probe.py",
           "role": "script"
+        }
+      ]
+    },
+    {
+      "name": "blind-sdk-eval",
+      "category": "engineering",
+      "description": "\"[Coming soon] Placeholder roadmap for blind cold-start multi-model evaluation of published SDKs (npm, PyPI, Go, Rust) using only the package registry README and public types.\"",
+      "version": "0.1.0",
+      "updated": null,
+      "compatibility": "",
+      "requires": null,
+      "emoji": null,
+      "files": [
+        {
+          "path": "skills/engineering/blind-sdk-eval/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-sdk-eval/SKILL.md",
+          "role": "skill"
+        }
+      ]
+    },
+    {
+      "name": "blind-skill-eval",
+      "category": "engineering",
+      "description": "\"[Coming soon] Placeholder roadmap for blind multi-model evaluation of agent skills and plugins (`SKILL.md`, `plugin.json`, trigger recall/precision, and cold-start end-to-end execution).\"",
+      "version": "0.1.0",
+      "updated": null,
+      "compatibility": "",
+      "requires": null,
+      "emoji": null,
+      "files": [
+        {
+          "path": "skills/engineering/blind-skill-eval/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-skill-eval/SKILL.md",
+          "role": "skill"
+        }
+      ]
+    },
+    {
+      "name": "blind-ui-eval",
+      "category": "engineering",
+      "description": "\"[Coming soon] Placeholder roadmap for blind multi-model browser and UI evaluation (Playwright/computer-use agents navigating a live web app with zero `data-testid` or codebase knowledge).\"",
+      "version": "0.1.0",
+      "updated": null,
+      "compatibility": "",
+      "requires": null,
+      "emoji": null,
+      "files": [
+        {
+          "path": "skills/engineering/blind-ui-eval/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-ui-eval/SKILL.md",
+          "role": "skill"
         }
       ]
     },
