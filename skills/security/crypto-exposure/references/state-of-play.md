@@ -55,7 +55,7 @@ by named experts, not confirmed), **unknown**.
 - **Unknown**: the exact algorithms, the cost of the attack per key, whether secp256k1
   is in scope, when details will be published.
 
-## Measured on one Mac (macOS 27.0.1, OpenSSH 10.3p1), 2026-12-05
+## Measured on one Mac (macOS 27, OpenSSH 10.3p1), 2026-12-05
 
 - `/etc/ssh/crypto.conf -> crypto/apple.conf` holds `KexAlgorithms ^ecdh-sha2-nistp256`
   and is included by both `ssh_config.d/100-macos.conf` and `sshd_config.d/100-macos.conf`.
@@ -66,10 +66,10 @@ by named experts, not confirmed), **unknown**.
 - With `-o 'KexAlgorithms=^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com'`
   (same precedence as `~/.ssh/config`): the effective list starts with
   `mlkem768x25519-sha256` and the connection to GitHub negotiates `mlkem768x25519-sha256`.
-- `openssl s_client -groups X25519MLKEM768` accepted by api.anthropic.com, api.vercel.com,
-  sentry.io, api.openai.com, oauth2.googleapis.com; refused by github.com, api.github.com,
-  api.machines.dev (Fly.io), registry.npmjs.org, api.stripe.com. Services change: measure,
-  do not copy this list.
+- `openssl s_client -groups X25519MLKEM768`: github.com and api.github.com refused it, so
+  git over HTTPS and GitHub tokens still travel over a classical key exchange (SSH to
+  GitHub can be post-quantum, above). Other services differ and change: measure your own
+  with `local --probe` or `tls`, do not copy a list.
 
 ## Sources (read 2026-12-05)
 
