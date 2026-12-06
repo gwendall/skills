@@ -1,7 +1,7 @@
 {
-  "generated": "2026-12-06T23:00:05",
+  "generated": "2026-12-06T23:17:59",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
-  "count": 13,
+  "count": 14,
   "skills": [
     {
       "name": "blind-api-eval",
@@ -40,6 +40,47 @@
         {
           "path": "skills/engineering/blind-api-eval/scripts/harness.py",
           "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-api-eval/scripts/harness.py",
+          "role": "script"
+        }
+      ]
+    },
+    {
+      "name": "blind-mcp-eval",
+      "category": "engineering",
+      "description": "Audit a live MCP (Model Context Protocol) server with a panel of blind multi-model agents and an automated protocol/schema/token-budget probe. Tests Streamable HTTP or stdio handshakes, OAuth 2.1 / DCR discovery, `tools/list` context-window cost, tool-routing accuracy across weak and strong models with zero external docs, tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), `isError` recovery, scope/enumeration security, and prompt-injection resilience, then cleans up with zero residue. Triggers on \"blind mcp eval\", \"test mcp server\", \"audit mcp\", \"battle test mcp\", \"mcp dx\", \"tester le serveur mcp\", \"auditer mcp\".",
+      "version": "1.0.0",
+      "updated": null,
+      "compatibility": "Works with any agent runtime supporting subagents (Claude Code, Codex, Antigravity) against any Streamable HTTP or stdio MCP server. Ships a zero-dependency Python 3 probe, sandbox, teardown, and summary script (`scripts/mcp_probe.py`).",
+      "requires": {
+        "bins": [
+          "python3"
+        ]
+      },
+      "emoji": "plug",
+      "files": [
+        {
+          "path": "skills/engineering/blind-mcp-eval/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-mcp-eval/SKILL.md",
+          "role": "skill"
+        },
+        {
+          "path": "skills/engineering/blind-mcp-eval/references/mcp-checklist.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-mcp-eval/references/mcp-checklist.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-mcp-eval/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-mcp-eval/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-mcp-eval/references/report-template.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-mcp-eval/references/report-template.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-mcp-eval/scripts/mcp_probe.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-mcp-eval/scripts/mcp_probe.py",
           "role": "script"
         }
       ]
