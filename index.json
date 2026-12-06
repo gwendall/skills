@@ -1,8 +1,49 @@
 {
-  "generated": "2026-12-06T01:17:16",
+  "generated": "2026-12-06T23:00:05",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
-  "count": 12,
+  "count": 13,
   "skills": [
+    {
+      "name": "blind-api-eval",
+      "category": "engineering",
+      "description": "Audit a live API, SDK, MCP server, or public docs (`skill.md`, `llms.txt`, OpenAPI) with a panel of blind external coding agents across different models and developer personas. Provisions isolated disposable credentials or zero-spend scoped tokens, runs parallel cold-start integrations with zero codebase access, aggregates P0/P1/P2 findings and DX scores, drives a fix-and-deploy loop, re-runs Round 2 for a before/after delta, and verifies zero residue after cleanup. Use whenever you want to dogfood or stress-test a public API, docs, onboarding flow, SDKs, billing/error envelopes, or security posture from a real outsider's perspective. Triggers on \"blind eval\", \"blind agents\", \"external developer test\", \"test the API blind\", \"dogfood the docs\", \"audit skill.md\", \"audit OpenAPI DX\", \"agents aveugles\", \"tester l'API à l'aveugle\".",
+      "version": "1.1.0",
+      "updated": null,
+      "compatibility": "Works with any agent runtime supporting subagents (Claude Code, Codex, Antigravity) against any HTTP, SSE, WebSocket, or MCP API. Ships a zero-dependency Python 3 sandbox/teardown/summary harness (`scripts/harness.py`).",
+      "requires": {
+        "bins": [
+          "python3"
+        ]
+      },
+      "emoji": "detective",
+      "files": [
+        {
+          "path": "skills/engineering/blind-api-eval/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-api-eval/SKILL.md",
+          "role": "skill"
+        },
+        {
+          "path": "skills/engineering/blind-api-eval/references/harness-contract.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-api-eval/references/harness-contract.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-api-eval/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-api-eval/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-api-eval/references/report-template.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-api-eval/references/report-template.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-api-eval/scripts/harness.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-api-eval/scripts/harness.py",
+          "role": "script"
+        }
+      ]
+    },
     {
       "name": "ci-cost-monorepo",
       "category": "engineering",

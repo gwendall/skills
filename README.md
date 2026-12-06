@@ -12,6 +12,7 @@ My agent skills for Claude Code, Codex and compatible runtimes, grouped by categ
 | [ci-cost-monorepo](skills/engineering/ci-cost-monorepo) | Diagnose and cut a runaway GitHub Actions bill in a monorepo. |
 | [eas-monorepo-release](skills/engineering/eas-monorepo-release) | Ship an Expo app from a monorepo to TestFlight and the App Store with EAS, step by step. |
 | [og-images](skills/engineering/og-images) | Design, build and verify OG / share card images that read as a phone thumbnail and unfurl on every platform (Next.js `next/og`). |
+| [blind-api-eval](skills/engineering/blind-api-eval) | Audit a live API, SDK, MCP server, or public docs with 5 blind multi-model external agents, then fix, re-run Round 2, and verify zero residue. |
 
 ### Workstation
 
@@ -97,7 +98,8 @@ Idempotent; re-run it after a `git pull`. Skills are flattened by name, so skill
 │   │   ├── multi-agent-repo/
 │   │   ├── ci-cost-monorepo/
 │   │   ├── eas-monorepo-release/
-│   │   └── og-images/
+│   │   ├── og-images/
+│   │   └── blind-api-eval/
 │   ├── workstation/
 │   │   ├── safe-disk-cleanup/
 │   │   ├── safe-memory-manager/

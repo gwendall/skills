@@ -1,7 +1,7 @@
 {
   "name": "gwendall-skills",
-  "version": "3.3.0",
-  "description": "Gwendall's agent skills, grouped by category: engineering (multi-agent repos, CI cost, EAS releases, OG images), workstation (disk, memory, token spend, indexing cost), security (elliptic-curve and post-quantum exposure), lifestyle (city events) and writing (jokes).",
+  "version": "3.4.0",
+  "description": "Gwendall's agent skills, grouped by category: engineering (multi-agent repos, CI cost, EAS releases, OG images, blind API eval), workstation (disk, memory, token spend, indexing cost), security (elliptic-curve and post-quantum exposure), operations (project watch), lifestyle (city events) and writing (jokes).",
   "author": {
     "name": "Gwendall Esnault"
   },
@@ -17,6 +17,8 @@
     "testflight",
     "og-image",
     "social-cards",
+    "api-eval",
+    "dx",
     "macos",
     "disk",
     "memory",
@@ -36,6 +38,7 @@
     "./skills/engineering/ci-cost-monorepo",
     "./skills/engineering/eas-monorepo-release",
     "./skills/engineering/og-images",
+    "./skills/engineering/blind-api-eval",
     "./skills/workstation/safe-disk-cleanup",
     "./skills/workstation/safe-memory-manager",
     "./skills/workstation/claude-token-spend",
