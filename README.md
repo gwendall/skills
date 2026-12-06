@@ -22,6 +22,12 @@ My agent skills for Claude Code, Codex and compatible runtimes, grouped by categ
 | [claude-token-spend](skills/workstation/claude-token-spend) | Report Claude Code token consumption from your local session logs. |
 | [mac-for-agents](skills/workstation/mac-for-agents) | Measure what Spotlight and fseventsd cost while agents rewrite your code, guide the one setting that stops it, and measure again. |
 
+### Security
+
+| Skill | What it does |
+| --- | --- |
+| [crypto-exposure](skills/security/crypto-exposure) | Find what a machine, its servers and projects still trust to weak elliptic curves or classical key exchange, and fix it in order (December 2026 advisory). |
+
 ### Operations
 
 | Skill | What it does |
@@ -96,6 +102,8 @@ Idempotent; re-run it after a `git pull`. Skills are flattened by name, so skill
 │   │   ├── safe-disk-cleanup/
 │   │   ├── safe-memory-manager/
 │   │   └── claude-token-spend/
+│   ├── security/
+│   │   └── crypto-exposure/
 │   ├── lifestyle/
 │   │   └── city-events/
 │   └── writing/
