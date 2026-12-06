@@ -1,0 +1,29 @@
+name: crypto-exposure
+
+on:
+  pull_request:
+    paths:
+      - skills/security/crypto-exposure/**
+      - tests/test_crypto_exposure.py
+      - .github/workflows/crypto-exposure.yml
+  push:
+    branches: [main]
+    paths:
+      - skills/security/crypto-exposure/**
+      - tests/test_crypto_exposure.py
+      - .github/workflows/crypto-exposure.yml
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Rules, parsers and offline audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unit tests and an offline local audit
+        run: |
+          python3 -m unittest discover -s tests -p test_crypto_exposure.py -v
+          python3 skills/security/crypto-exposure/scripts/crypto_exposure.py local
