@@ -694,7 +694,13 @@ def cmd_summarize(args: argparse.Namespace) -> int:
         verdict = str(r.get("verdict", "UNKNOWN")).upper()
         score = r.get("dx_score", "-")
         routing = redact_secrets(str(r.get("routing_accuracy", "-"))).replace("|", "\\|")
-        findings = r.get("findings") if isinstance(r.get("findings"), list) else []
+        raw_findings = r.get("findings") if isinstance(r.get("findings"), list) else []
+        findings: list[dict] = []
+        for f in raw_findings:
+            if isinstance(f, dict):
+                findings.append(f)
+            elif isinstance(f, str) and f.strip():
+                findings.append({"severity": "P2", "category": "general", "title": f.strip()})
         just = redact_secrets(str(r.get("justification", ""))).replace("|", "\\|").replace("\n", " ")
         lines.append(f"| {persona} | {model} | {verdict} | {score}/10 | {routing} | {len(findings)} | {just} |")
         for f in findings:

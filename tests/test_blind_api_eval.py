@@ -128,7 +128,8 @@ class BlindApiEvalHarnessTest(unittest.TestCase):
                                 "repro": "GET /api/whois?domain=example.com -> 400",
                                 "observed": "Missing q parameter",
                                 "expected": "Docs should use ?q=example.com",
-                            }
+                            },
+                            "Plain-string finding emitted by lighter model",
                         ],
                     }
                 ),
@@ -177,6 +178,8 @@ class BlindApiEvalHarnessTest(unittest.TestCase):
             self.assertIn("`6.0/10`", md)
             self.assertIn("## P0 Findings (1)", md)
             self.assertIn("## P1 Findings (1)", md)
+            self.assertIn("## P2 Findings (1)", md)
+            self.assertIn("Plain-string finding emitted by lighter model", md)
             self.assertIn("Mailbox enumeration oracle", md)
             self.assertNotIn("whsec_" + "fixture1234567890", md)
             self.assertNotIn("abcdefghijklmnopqrstuvwxyz123456", md)

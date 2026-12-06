@@ -269,7 +269,8 @@ class BlindMcpEvalProbeTest(unittest.TestCase):
                                 "repro": f"Bearer {TEST_TOKEN} tools/list",
                                 "observed": "annotations omitted",
                                 "expected": "destructiveHint: true",
-                            }
+                            },
+                            "String-only MCP finding from flash_lite",
                         ],
                     }
                 ),
@@ -309,6 +310,8 @@ class BlindMcpEvalProbeTest(unittest.TestCase):
             self.assertIn("4/5", md)
             self.assertNotIn(TEST_TOKEN, md)
             self.assertIn("[REDACTED]", md)
+            self.assertIn("## P2 Findings (1)", md)
+            self.assertIn("String-only MCP finding from flash_lite", md)
 
 
 if __name__ == "__main__":
