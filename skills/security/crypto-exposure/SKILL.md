@@ -2,7 +2,7 @@
 name: crypto-exposure
 description: Find what on a machine, its servers and its projects still relies on 256-bit elliptic curves (P-256, X25519, Ed25519, secp256k1), pairing-based crypto, legacy DH/DSA or a classical key exchange, after the December 2026 NSA advisory and the Anthropic/OpenAI disclosure, then fix it in order with the user's consent - post-quantum SSH key exchange (including the macOS crypto.conf trap that puts ecdh-sha2-nistp256 first), updates, targeted secret rotation, server TLS (1.3 + ML-KEM) and sshd, certificates (Chrome/Edge P-256 CA distrust on 2027-03-15), keys (hybrid ML-DSA, Secure Enclave P-256 trap, FIDO -sk trade-off), file encryption (GnuPG 2.5, age 1.4/sops), code (safe token-only scan for JWT ES256/EdDSA, TLS pinning, webhooks, SIWE, passkeys, Sigstore) and wallets. Read-only audit script for macOS and Linux. Use when someone asks whether their machine is at risk from the elliptic-curve or quantum news, what to do after the NSA advisory, whether Ed25519 or P-256 is broken, how to rotate SSH keys or secrets, or how to prepare a server or a project for post-quantum. Triggers on "post-quantum", "quantum-safe", "NSA advisory", "P-256 broken", "Ed25519 broken", "harvest now decrypt later", "ML-KEM", "mlkem768x25519", "X25519MLKEM768", "rotate my secrets", "is my machine at risk", "risque quantique", "post-quantique".
 compatibility: macOS and Linux. python3 (3.9+), ssh and ssh-keygen; OpenSSL 3.5+ for the TLS checks (brew install openssl@3 on macOS). The script is read-only and changes nothing. Windows is not covered.
-metadata: {"version":"1.1.0","updated":"2026-12-05","author":"gwendall","openclaw":{"requires":{"bins":["python3","ssh"]},"emoji":"lock"}}
+metadata: {"version":"1.1.1","updated":"2026-12-05","author":"gwendall","openclaw":{"requires":{"bins":["python3","ssh"]},"emoji":"lock"}}
 ---
 
 # crypto-exposure - get off weak elliptic curves, machine by machine
@@ -86,13 +86,13 @@ only, never opened), and desktop/CLI wallet paths. Each finding is `ACT`, `CHECK
 
 ## An example, one Mac
 
-macOS 27.0.1, OpenSSH 10.3p1 (2026-12-05). `local` flagged the `crypto.conf` trap; an ssh
+macOS 27, OpenSSH 10.3p1 (2026-12-05). `local` flagged the `crypto.conf` trap; an ssh
 connection to GitHub negotiated `ecdh-sha2-nistp256`. With
 `-o 'KexAlgorithms=^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com'`
 (a command-line option wins over every file; the same line at the top of `~/.ssh/config`
 wins over the system files, since ssh keeps the first value it reads), it negotiated
-`mlkem768x25519-sha256`. `local --probe` found credential files; services that refused
-post-quantum TLS went first in the rotation.
+`mlkem768x25519-sha256`. Then `local --probe` sorts the credential files it finds: tokens
+for services that refuse post-quantum TLS go first in the rotation.
 
 ## Rules for the agent
 
