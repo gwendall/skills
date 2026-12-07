@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-06T23:49:53",
+  "generated": "2026-12-07T02:41:56",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
   "count": 19,
   "skills": [
@@ -64,10 +64,10 @@
     {
       "name": "blind-cli-eval",
       "category": "engineering",
-      "description": "\"[Coming soon] Placeholder roadmap for blind multi-model evaluation of agent-facing CLIs (`--help`-only discovery, non-TTY execution, `--json` contracts, exit codes, and secret hygiene).\"",
-      "version": "0.1.0",
+      "description": "Audit any agent-facing or developer CLI (`npm`, Homebrew, Cargo, Go, Python, standalone binary) with a deterministic non-TTY/help/exit-code probe and a panel of blind multi-model agents that receive only the binary and `--help` (zero web docs, zero source access). Tests `--help` discoverability, non-TTY execution (`stdin=/dev/null`, `CI=true`), `--json` stdout purity vs stderr, exit codes, `NO_COLOR`, composable `jq` pipelines, config/keychain permissions (`0600`), destructive confirmation guards, and secret hygiene, then tears down with zero residue. Triggers on \"blind cli eval\", \"test the cli blind\", \"audit cli\", \"battle test cli\", \"cli dx\", \"tester le cli\", \"auditer le cli\".",
+      "version": "1.0.0",
       "updated": null,
-      "compatibility": "",
+      "compatibility": "Works with any agent runtime supporting subagents (Claude Code, Codex, Antigravity) against any installed or local CLI binary. Ships a zero-dependency Python 3 probe, sandbox, teardown, and summary script (`scripts/cli_probe.py`).",
       "requires": null,
       "emoji": null,
       "files": [
@@ -75,6 +75,16 @@
           "path": "skills/engineering/blind-cli-eval/SKILL.md",
           "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-cli-eval/SKILL.md",
           "role": "skill"
+        },
+        {
+          "path": "skills/engineering/blind-cli-eval/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-cli-eval/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-cli-eval/scripts/cli_probe.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-cli-eval/scripts/cli_probe.py",
+          "role": "script"
         }
       ]
     },
@@ -122,10 +132,10 @@
     {
       "name": "blind-sdk-eval",
       "category": "engineering",
-      "description": "\"[Coming soon] Placeholder roadmap for blind cold-start multi-model evaluation of published SDKs (npm, PyPI, Go, Rust) using only the package registry README and public types.\"",
-      "version": "0.1.0",
+      "description": "Audit published or pre-release SDKs (TypeScript/JavaScript on npm, Python on PyPI, or local package tarballs) with a deterministic packaging/typing/OpenAPI-drift probe and a panel of blind cold-start multi-model agents that receive only the package install, README, and public type definitions (zero server/repo access). Tests ESM + CJS strict TypeScript imports, Python 3 typing (`py.typed`), unauthenticated public calls, live CRUD + error classes, webhook signature verification helpers, secret redaction in `repr`/errors, and OpenAPI endpoint coverage drift, then tears down with zero residue. Triggers on \"blind sdk eval\", \"test the sdk blind\", \"audit sdk\", \"battle test sdk\", \"sdk dx\", \"tester le sdk\", \"auditer le sdk\".",
+      "version": "1.0.0",
       "updated": null,
-      "compatibility": "",
+      "compatibility": "Works with any agent runtime supporting subagents (Claude Code, Codex, Antigravity) against TypeScript/JS and Python SDK packages. Ships a zero-dependency Python 3 packaging/OpenAPI-parity probe, sandbox, teardown, and summary script (`scripts/sdk_probe.py`).",
       "requires": null,
       "emoji": null,
       "files": [
@@ -133,6 +143,16 @@
           "path": "skills/engineering/blind-sdk-eval/SKILL.md",
           "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-sdk-eval/SKILL.md",
           "role": "skill"
+        },
+        {
+          "path": "skills/engineering/blind-sdk-eval/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-sdk-eval/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-sdk-eval/scripts/sdk_probe.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-sdk-eval/scripts/sdk_probe.py",
+          "role": "script"
         }
       ]
     },
