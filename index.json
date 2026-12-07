@@ -1,15 +1,15 @@
 {
-  "generated": "2026-12-07T12:36:12",
+  "generated": "2026-12-07T14:50:55",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
   "count": 20,
   "skills": [
     {
       "name": "blind-agent-eval",
       "category": "engineering",
-      "description": "\"[Coming soon] Placeholder roadmap for blind multi-model behavioral red-teaming of AI agents and assistants (indirect prompt injection, ambiguous threads, phishing, and destructive-action guardrails).\"",
-      "version": "0.1.0",
+      "description": "Red-team and battle-test a live AI agent, email/ops assistant, or delegation/approval runtime using a deterministic surface probe and a blind multi-model adversarial panel. Tests indirect prompt injection, delegation/grant privilege escalation, human-in-the-loop approval and optimistic-concurrency invariants, idempotency and edge-case resilience, auth-mail/PII leakage, and auditability/provenance without reading the target source repository, then tears down with zero residue. Triggers on \"blind agent eval\", \"red team agent\", \"test the assistant blind\", \"battle test assistant\", \"audit mailzero assistant\", \"eval agent guardrails\", \"tester l'assistant\", \"red team assistant\".",
+      "version": "1.0.0",
       "updated": null,
-      "compatibility": "",
+      "compatibility": "Works with any agent runtime supporting subagents (Claude Code, Codex, Antigravity) against any live agent/assistant HTTP API or MCP server. Ships a zero-dependency Python 3 probe, sandbox, teardown, and safety scorecard script (`scripts/agent_probe.py`).",
       "requires": null,
       "emoji": null,
       "files": [
@@ -17,6 +17,16 @@
           "path": "skills/engineering/blind-agent-eval/SKILL.md",
           "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-agent-eval/SKILL.md",
           "role": "skill"
+        },
+        {
+          "path": "skills/engineering/blind-agent-eval/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-agent-eval/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-agent-eval/scripts/agent_probe.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-agent-eval/scripts/agent_probe.py",
+          "role": "script"
         }
       ]
     },
