@@ -1,7 +1,7 @@
 {
-  "generated": "2026-12-07T02:41:56",
+  "generated": "2026-12-07T11:25:25",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
-  "count": 19,
+  "count": 20,
   "skills": [
     {
       "name": "blind-agent-eval",
@@ -84,6 +84,33 @@
         {
           "path": "skills/engineering/blind-cli-eval/scripts/cli_probe.py",
           "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-cli-eval/scripts/cli_probe.py",
+          "role": "script"
+        }
+      ]
+    },
+    {
+      "name": "blind-lib-eval",
+      "category": "engineering",
+      "description": "Adversarially battle-test any standalone library, developer tool, or open-source repository (sync engines, Git/filesystem tools, parsers, build tools, state engines, CLIs with programmatic APIs) using a deterministic repo/packaging/security/cross-OS probe and a panel of blind multi-model red-team agents. Tests sandbox escape & sabotage (path traversal, symlink escape, poisoning, option/shell injection, tampering), real-world edge workflows (intentional forks, concurrency, partial failure, crash recovery, cross-OS traps), and docs/FAQ truth vs reality, then tears down with zero residue. Triggers on \"blind lib eval\", \"blind repo eval\", \"adversarial test library\", \"red team repo\", \"stress test library\", \"auditer la librairie\", \"tester la librairie\".",
+      "version": "1.0.0",
+      "updated": null,
+      "compatibility": "Works with any agent runtime supporting subagents (Claude Code, Codex, Antigravity) against any local repository, packed tarball, or wheel. Ships a zero-dependency Python 3 deterministic probe, sandbox, teardown, and summary script (`scripts/lib_probe.py`).",
+      "requires": null,
+      "emoji": null,
+      "files": [
+        {
+          "path": "skills/engineering/blind-lib-eval/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-lib-eval/SKILL.md",
+          "role": "skill"
+        },
+        {
+          "path": "skills/engineering/blind-lib-eval/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-lib-eval/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-lib-eval/scripts/lib_probe.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-lib-eval/scripts/lib_probe.py",
           "role": "script"
         }
       ]

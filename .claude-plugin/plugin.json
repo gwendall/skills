@@ -1,6 +1,6 @@
 {
   "name": "gwendall-skills",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "description": "Gwendall's agent skills, grouped by category: engineering (multi-agent repos, CI cost, EAS releases, OG images, blind API eval, blind MCP eval), workstation (disk, memory, token spend, indexing cost), security (elliptic-curve and post-quantum exposure), operations (project watch), lifestyle (city events) and writing (jokes).",
   "author": {
     "name": "Gwendall Esnault"
@@ -41,6 +41,9 @@
     "./skills/engineering/og-images",
     "./skills/engineering/blind-api-eval",
     "./skills/engineering/blind-mcp-eval",
+    "./skills/engineering/blind-cli-eval",
+    "./skills/engineering/blind-sdk-eval",
+    "./skills/engineering/blind-lib-eval",
     "./skills/workstation/safe-disk-cleanup",
     "./skills/workstation/safe-memory-manager",
     "./skills/workstation/claude-token-spend",

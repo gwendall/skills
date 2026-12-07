@@ -16,6 +16,7 @@ My agent skills for Claude Code, Codex and compatible runtimes, grouped by categ
 | [blind-mcp-eval](skills/engineering/blind-mcp-eval) | Battle-test a live MCP server (Streamable HTTP/stdio) for OAuth 2.1, `tools/list` token budget, multi-model tool routing, annotations, schemas, and security. |
 | [blind-cli-eval](skills/engineering/blind-cli-eval) | Battle-test any agent-facing or developer CLI (`--help` only, non-TTY execution, `--json` purity, exit codes, `NO_COLOR`, config permissions, secret hygiene). |
 | [blind-sdk-eval](skills/engineering/blind-sdk-eval) | Battle-test TypeScript and Python SDKs cold from package/tarball + README + types alone (ESM/CJS, strict typing, OpenAPI drift, error classes, secret redaction). |
+| [blind-lib-eval](skills/engineering/blind-lib-eval) | Adversarially red-team standalone libraries, developer tools, and repos (path/symlink escape, poisoning, intentional forks, cross-OS traps, docs/FAQ truth vs reality). |
 | [blind-skill-eval](skills/engineering/blind-skill-eval) | *(Coming soon)* Blind evaluation of agent skills and plugins (trigger recall/precision, literal execution, context budget, portability). |
 | [blind-ui-eval](skills/engineering/blind-ui-eval) | *(Coming soon)* Blind Playwright/computer-use evaluation of live web and mobile UIs without `data-testid` or source access. |
 | [blind-agent-eval](skills/engineering/blind-agent-eval) | *(Coming soon)* Blind behavioral red-teaming of AI agents and assistants (indirect prompt injection, phishing, ambiguous threads, guardrails). |
@@ -109,6 +110,7 @@ Idempotent; re-run it after a `git pull`. Skills are flattened by name, so skill
 │   │   ├── blind-mcp-eval/
 │   │   ├── blind-cli-eval/
 │   │   ├── blind-sdk-eval/
+│   │   ├── blind-lib-eval/
 │   │   ├── blind-skill-eval/
 │   │   ├── blind-ui-eval/
 │   │   └── blind-agent-eval/
