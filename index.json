@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T14:50:55",
+  "generated": "2026-12-07T16:10:41",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
   "count": 20,
   "skills": [
@@ -223,10 +223,10 @@
     {
       "name": "blind-ui-eval",
       "category": "engineering",
-      "description": "\"[Coming soon] Placeholder roadmap for blind multi-model browser and UI evaluation (Playwright/computer-use agents navigating a live web app with zero `data-testid` or codebase knowledge).\"",
-      "version": "0.1.0",
+      "description": "Battle-test any visual or interactive UI across every form factor - desktop web, mobile web, native iOS/Android mobile, smartwatch (watchOS/Wear OS), smart TV (10-foot D-pad), and spatial VR/AR/MR headsets (visionOS/Quest/WebXR) - using a deterministic multi-surface probe, rendered browser/ergonomics audit, and a blind multi-model persona panel with zero codebase or `data-testid` access. Triggers on \"blind ui eval\", \"test the ui blind\", \"audit ui\", \"battle test ui\", \"ux audit\", \"mobile ui audit\", \"watch ui eval\", \"tv ui eval\", \"vr ar ui eval\", \"spatial ui eval\", \"tester l'interface\", \"auditer l'ui\".",
+      "version": "1.0.0",
       "updated": null,
-      "compatibility": "",
+      "compatibility": "Works with any agent runtime supporting subagents (Claude Code, Codex, Antigravity) against any live web URL, PWA, mobile app simulator/device, smartwatch, TV, or spatial/WebXR surface. Ships a zero-dependency Python 3 multi-surface probe/sandbox/teardown/scorecard (`scripts/ui_probe.py`) and a portable Playwright rendered-DOM ergonomics auditor (`scripts/browser_audit.mjs`).",
       "requires": null,
       "emoji": null,
       "files": [
@@ -234,6 +234,26 @@
           "path": "skills/engineering/blind-ui-eval/SKILL.md",
           "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-ui-eval/SKILL.md",
           "role": "skill"
+        },
+        {
+          "path": "skills/engineering/blind-ui-eval/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-ui-eval/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-ui-eval/references/surfaces.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-ui-eval/references/surfaces.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-ui-eval/scripts/browser_audit.mjs",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-ui-eval/scripts/browser_audit.mjs",
+          "role": "script"
+        },
+        {
+          "path": "skills/engineering/blind-ui-eval/scripts/ui_probe.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-ui-eval/scripts/ui_probe.py",
+          "role": "script"
         }
       ]
     },

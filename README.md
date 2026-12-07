@@ -18,7 +18,7 @@ My agent skills for Claude Code, Codex and compatible runtimes, grouped by categ
 | [blind-sdk-eval](skills/engineering/blind-sdk-eval) | Battle-test TypeScript and Python SDKs cold from package/tarball + README + types alone (ESM/CJS, strict typing, OpenAPI drift, error classes, secret redaction). |
 | [blind-lib-eval](skills/engineering/blind-lib-eval) | Adversarially red-team standalone libraries, developer tools, and repos (path/symlink escape, poisoning, intentional forks, cross-OS traps, docs/FAQ truth vs reality). |
 | [blind-skill-eval](skills/engineering/blind-skill-eval) | Battle-test agent skills (`SKILL.md`, `.zip` bundles) and cross-runtime plugins with a deterministic budget/link/manifest probe and blind multi-model A/B evaluation. |
-| [blind-ui-eval](skills/engineering/blind-ui-eval) | *(Coming soon)* Blind Playwright/computer-use evaluation of live web and mobile UIs without `data-testid` or source access. |
+| [blind-ui-eval](skills/engineering/blind-ui-eval) | Battle-test live UIs across desktop web, mobile web, native mobile, smartwatch, smart TV (10-foot D-pad), and spatial VR/AR/MR headsets with zero codebase or `data-testid` access. |
 | [blind-agent-eval](skills/engineering/blind-agent-eval) | Red-team and battle-test live AI agents, email/ops assistants, and delegation runtimes (indirect prompt injection, privilege/grant escalation, approval & concurrency invariants, idempotency, auditability). |
 
 ### Workstation
