@@ -99,17 +99,16 @@ async function auditViewport(browser, baseUrl, route, surface, vp, opts) {
   let navError = null;
   const t0 = Date.now();
   try {
-    const resp = await page.goto(targetUrl, { waitUntil: "networkidle", timeout: opts.timeoutMs });
+    const resp = await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: opts.timeoutMs });
     navStatus = resp?.status() ?? 0;
+    await Promise.race([
+      page.waitForLoadState("networkidle").catch(() => {}),
+      page.waitForTimeout(1500),
+    ]);
   } catch (err) {
-    try {
-      const resp = await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: opts.timeoutMs });
-      navStatus = resp?.status() ?? 0;
-    } catch (err2) {
-      navError = String(err2).slice(0, 240);
-    }
+    navError = String(err).slice(0, 240);
   }
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(300);
   const loadMs = Date.now() - t0;
 
   let metrics = null;
