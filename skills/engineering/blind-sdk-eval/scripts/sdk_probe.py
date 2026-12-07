@@ -30,7 +30,7 @@ SECRET_PATTERNS = [
 ]
 SECRET_FILENAMES = {".env", ".env.local", "manifest.json"}
 KEEP_PATTERNS = {"REPORT.json", "REPORT.md", "SUMMARY.md"}
-API_PATH_RE = re.compile(r"""['"`](/api/[A-Za-z0-9_{}$/.\-]+)""")
+API_PATH_RE = re.compile(r"""['"`](/api/[^'"`\s?]+)""")
 
 
 def redact_secrets(text: str) -> str:
