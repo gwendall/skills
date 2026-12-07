@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T11:25:25",
+  "generated": "2026-12-07T12:36:12",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
   "count": 20,
   "skills": [
@@ -186,10 +186,10 @@
     {
       "name": "blind-skill-eval",
       "category": "engineering",
-      "description": "\"[Coming soon] Placeholder roadmap for blind multi-model evaluation of agent skills and plugins (`SKILL.md`, `plugin.json`, trigger recall/precision, and cold-start end-to-end execution).\"",
-      "version": "0.1.0",
+      "description": "Audit an agent skill (`SKILL.md` + `references/` + `scripts/` or `.zip` bundle) or cross-runtime agent plugin (`.claude-plugin`, `.codex-plugin`, `.cursor-plugin`, `.mcp.json`) with a deterministic structure/budget/self-containment probe and a blind multi-model A/B panel. Measures `SKILL.md` context-window token cost, progressive disclosure, broken relative links, leaked absolute paths, ZIP integrity, trigger recall/precision, A/B task performance (Control without skill vs Treatment with skill), plugin manifest parity, and safety/freshness drift against live APIs/CLIs, then tears down with zero residue. Triggers on \"blind skill eval\", \"test the skill blind\", \"audit skill.md\", \"audit plugin\", \"battle test skill\", \"skill a/b test\", \"tester la skill\", \"auditer le plugin\".",
+      "version": "1.0.0",
       "updated": null,
-      "compatibility": "",
+      "compatibility": "Works with any agent runtime supporting subagents (Claude Code, Codex, Antigravity) against any local skill directory, `.zip` skill bundle, or multi-runtime plugin folder. Ships a zero-dependency Python 3 probe, sandbox, teardown, and A/B summary script (`scripts/skill_probe.py`).",
       "requires": null,
       "emoji": null,
       "files": [
@@ -197,6 +197,16 @@
           "path": "skills/engineering/blind-skill-eval/SKILL.md",
           "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-skill-eval/SKILL.md",
           "role": "skill"
+        },
+        {
+          "path": "skills/engineering/blind-skill-eval/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-skill-eval/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-skill-eval/scripts/skill_probe.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-skill-eval/scripts/skill_probe.py",
+          "role": "script"
         }
       ]
     },
