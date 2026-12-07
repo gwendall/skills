@@ -76,6 +76,9 @@ class TestBlindUiEval(unittest.TestCase):
 
         self.assertIn("name: blind-ui-eval", skill_md)
         self.assertNotIn("coming-soon", skill_md.lower())
+        self.assertIn("cloud", skill_md.lower())
+        self.assertIn("EAS Workflows", surfaces_md)
+        self.assertIn("Maestro Cloud", surfaces_md)
         self.assertTrue(PROBE_SCRIPT.exists())
         self.assertTrue(BROWSER_AUDIT_SCRIPT.exists())
 

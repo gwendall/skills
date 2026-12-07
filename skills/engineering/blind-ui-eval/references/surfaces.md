@@ -47,9 +47,13 @@ Every UI surface imposes different physical constraints, input devices, viewing 
   - Every interactive element exposes a human-readable `accessibilityLabel` / `contentDescription` and accurate `accessibilityRole`.
   - Zero clipped or overlapping text at `200%` Dynamic Type / font scale.
   - Offline / airplane mode and background->foreground resume preserve in-progress drafts and show explicit retry states.
-- **Drivers (strictly zero `testID` usage)**:
-  - **iOS Simulator**: `xcrun simctl boot`, `xcrun simctl io booted screenshot`, `xcrun simctl openurl booted <deeplink>`, plus Accessibility Inspector / `idb ui describe-all` / Maestro (`maestro test` using visible text & accessibility labels only).
-  - **Android Emulator/Device**: `adb shell screencap`, `adb shell uiautomator dump` (inspects `content-desc` and `text` without `resource-id` cheating), `adb shell am start -a android.intent.action.VIEW -d <deeplink>`, `adb shell input keyevent KEYCODE_BACK`, or Maestro / Appium.
+- **Drivers (cloud-first, strictly zero `testID` usage)**:
+  - **NEVER boot local Xcode Simulators or Android AVDs by default on a dev laptop** (they consume 8-16 GB RAM and thrash CPU/disk). Run Expo and native mobile blind evals on **cloud emulators / device farms**:
+    - **Expo EAS Workflows (recommended for Expo/RN)**: run `.eas/workflows/` cloud simulator/emulator builds + Maestro E2E flows (`eas workflow:run <workflow.yml>`) using visible text & accessibility labels only.
+    - **Maestro Cloud**: `maestro cloud --api-key "$MAESTRO_CLOUD_API_KEY" --app-file <app.ipa|app.apk> <flows-dir>` (hosted iOS Simulator & Android Emulator in the cloud; returns screenshots, accessibility hierarchy, and video).
+    - **Firebase Test Lab / AWS Device Farm / BrowserStack App Automate**: upload `.apk`/`.ipa` build artifacts and run blind accessibility/UI flows remotely.
+    - **GitHub Actions cloud runners**: run headless conformance/eval suites and Maestro on `macos-15` / `ubuntu-latest` CI runners instead of the local machine.
+  - **Local opt-in only** (only when explicitly requested by the user on a dedicated machine): `xcrun simctl` / `idb ui describe-all` (iOS) or `adb shell uiautomator dump` (Android) without reading `testID` / `resource-id`.
   - **Web-side pre-flight** (`ui_probe.py probe --surfaces native-mobile`): automatically checks `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` for deep-link continuity.
 - **Signature P0/P1 defects**: Permission denial bricking a screen with no Settings deep-link or fallback, keyboard covering the submit button (`KeyboardAvoidingView` missing), cold-boot deep link dropping the target route after login, untranslated native system prompts, broken Android hardware/gesture Back stack.
 
@@ -67,10 +71,10 @@ Every UI surface imposes different physical constraints, input devices, viewing 
   - Target height: `>= 44pt`, full-width stacked buttons preferred (never 3+ side-by-side tiny icons).
   - High contrast on pure black (`#000000`) OLED background for outdoor sunlight & Always-On Display legibility.
   - Zero complex forms or password entry on the wrist (must hand off to phone companion or use paired auth).
-- **Drivers**:
-  - **watchOS**: `xcrun simctl list devices` (Apple Watch simulator) + `simctl io booted screenshot` + Accessibility tree.
-  - **Wear OS**: Android Wear OS AVD + `adb shell uiautomator dump` + rotary input (`adb shell input rotary ...`).
+- **Drivers (cloud-first)**:
+  - **Cloud CI / Device Farms (recommended)**: run watchOS / Wear OS tests on GitHub Actions `macos-15` / EAS Workflows / Firebase Test Lab / BrowserStack rather than booting local simulators on a laptop.
   - **Web companion / prototype**: `scripts/browser_audit.mjs --surfaces watch` tests both `205x251` rectangular and `227x227` circular-bezel clipping + target sizing.
+  - **Local opt-in only**: `xcrun simctl` (Apple Watch simulator) or Android Wear OS AVD + `adb shell uiautomator dump`.
 - **Signature P0/P1 defects**: Circular bezel slicing off top/bottom buttons or labels, truncated 1-word status with no way to read full context, asking user to type credentials on a 45mm screen, failing silently when phone/LTE is temporarily offline instead of queueing actions.
 
 ---
@@ -85,10 +89,10 @@ Every UI surface imposes different physical constraints, input devices, viewing 
   - Spatial navigation completeness: every interactive element reachable via D-pad arrows, zero focus traps, `Back` always returns cleanly up the stack (and prompts before exiting the app at root).
   - Typography at 10 feet: body text `>= 24px` (hard fail `< 18px`), headings `>= 32px`, high contrast against dark living-room background.
   - Zero forced password typing on remote: sign-in MUST offer **QR code / second-screen / OAuth Device Authorization Grant (`RFC 8628`)**!
-- **Drivers**:
+- **Drivers (cloud-first)**:
   - **Playwright 10-foot harness**: `scripts/browser_audit.mjs --surfaces tv` renders at `1920x1080`, disables mouse interaction during navigation checks, verifies 5% overscan clipping, checks `< 24px` text ratio, and runs D-pad/keyboard focus traversal.
-  - **tvOS**: Apple TV Simulator (`xcrun simctl`).
-  - **Android TV / Fire TV**: `adb shell input keyevent DPAD_UP/DOWN/LEFT/RIGHT/CENTER/BACK` + `uiautomator dump`.
+  - **Cloud CI / Device Farms (recommended for native TV)**: run tvOS / Android TV / Fire TV suites on cloud macOS runners, BrowserStack, or AWS Device Farm instead of local simulators.
+  - **Local opt-in only**: Apple TV Simulator (`xcrun simctl`) or Android TV (`adb shell input keyevent DPAD_UP/DOWN/LEFT/RIGHT/CENTER/BACK`).
 - **Signature P0/P1 defects**: Focus disappears into an off-screen element or invisible container, carousel cannot navigate back to sidebar, primary actions only clickable by mouse, login requires typing an email + 20-char password with a remote, text cut off by TV overscan.
 
 ---
@@ -103,8 +107,8 @@ Every UI surface imposes different physical constraints, input devices, viewing 
   - Passthrough legibility: translucent/glass panels must maintain `>= 4.5:1` contrast when composited over BOTH a pure white (`#FFFFFF`) and pure black (`#000000`) backdrop.
   - Comfort & motion safety: honor `prefers-reduced-motion`, zero involuntary camera movement, zero head-locked HUD text glued to the user's face, zero rapid high-contrast flashing (>3 Hz).
   - Zero hover-only micro-tooltips that disappear on gaze saccade; clear gaze-highlight feedback before pinch confirmation.
-- **Drivers**:
+- **Drivers (cloud-first)**:
   - **WebXR / Spatial Web**: `scripts/browser_audit.mjs --surfaces spatial` checks `1280x720` gaze-target sizes (`>= 60px`), inter-target spacing (`>= 16px`), glass/backdrop contrast over light & dark backdrops, `prefers-reduced-motion` support, and `Permissions-Policy` `xr-spatial-tracking` hygiene.
-  - **visionOS**: Xcode visionOS Simulator (`xcrun simctl`, Reality Composer / Accessibility Inspector).
-  - **Meta Quest / Android XR**: `adb` + `scrcpy` / `ovr-platform-util` + XR screenshot capture.
+  - **Cloud CI / Remote XR Runners (recommended for native XR)**: run visionOS Xcode Cloud / GitHub Actions `macos-15` builds or remote Quest device-farm runners rather than booting heavy local XR simulators on a developer workstation.
+  - **Local opt-in only**: Xcode visionOS Simulator (`xcrun simctl`) or Meta Quest `adb` + XR screenshot capture.
 - **Signature P0/P1 defects**: Dense `28px` desktop toolbar crammed into a headset window (impossible to gaze-pinch reliably), transparent glass text unreadable against a sunny room passthrough, modal spawning behind the user or occluded by another panel, involuntary camera sweep causing motion sickness, broken virtual keyboard / voice fallback.
