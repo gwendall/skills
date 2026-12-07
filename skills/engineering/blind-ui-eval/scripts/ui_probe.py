@@ -695,6 +695,27 @@ def cmd_teardown(args: argparse.Namespace) -> int:
     return 0 if payload["ok"] else 1
 
 
+SEVERITY_ALIASES = {
+    "p0": "P0", "critical": "P0", "blocker": "P0",
+    "p1": "P1", "high": "P1", "major": "P1",
+    "p2": "P2", "medium": "P2", "moderate": "P2",
+    "p3": "P3", "low": "P3", "minor": "P3", "info": "P3",
+}
+
+
+def _normalize_severity(raw: Any) -> str:
+    return SEVERITY_ALIASES.get(str(raw or "P2").strip().lower(), "P2")
+
+
+def _normalize_ux_score(raw: Any) -> float | None:
+    if not isinstance(raw, (int, float)):
+        return None
+    val = float(raw)
+    if val > 10.0 and val <= 100.0:
+        return round(val / 10.0, 2)
+    return round(val, 2)
+
+
 def _load_json_if_exists(path_str: str | None) -> dict[str, Any] | None:
     if not path_str:
         return None
@@ -755,8 +776,9 @@ def cmd_summarize(args: argparse.Namespace) -> int:
         surfaces_seen.update(browser_data.get("surfaces", []))
 
     for rep in reports:
-        if isinstance(rep.get("ux_score"), (int, float)):
-            ux_scores.append(float(rep["ux_score"]))
+        score = _normalize_ux_score(rep.get("ux_score") if rep.get("ux_score") is not None else rep.get("score"))
+        if score is not None:
+            ux_scores.append(score)
         if isinstance(rep.get("probes_executed"), int):
             total_probes += rep["probes_executed"]
         surfaces_seen.update(rep.get("surfaces_tested", []))
@@ -766,7 +788,7 @@ def cmd_summarize(args: argparse.Namespace) -> int:
                 {
                     "id": f.get("id", "UI-00"),
                     "source": persona_name,
-                    "severity": f.get("severity", "P2"),
+                    "severity": _normalize_severity(f.get("severity")),
                     "surface": f.get("surface", "web-desktop"),
                     "route": f.get("route", "/"),
                     "title": f.get("title", "Untitled finding"),
