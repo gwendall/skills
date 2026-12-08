@@ -32,6 +32,13 @@ STATUS_STYLES = {
     "info": ("#1E3A5F", "#93C5FD", "INFO"),
 }
 
+CAPTURE_STYLES = {
+    "live": ("#0F3D3E", "#5EEAD4", "LIVE"),
+    "sandbox": ("#312E81", "#A5B4FC", "SANDBOX"),
+    "render": ("#1E3A5F", "#93C5FD", "RENDER"),
+    "preview": ("#78350F", "#FCD34D", "PREVIEW"),
+}
+
 
 def now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
@@ -75,6 +82,11 @@ def render_html_sheet(
     card_html = []
     for c in cards:
         bg, fg, label = STATUS_STYLES.get(c["status"], STATUS_STYLES["info"])
+        capture = c.get("capture") or ""
+        cap_pill = ""
+        if capture in CAPTURE_STYLES and c["status"] != "missing":
+            cbg, cfg, clabel = CAPTURE_STYLES[capture]
+            cap_pill = f'<span class="pill" style="background:{cbg};color:{cfg};border-color:{cfg}44">{clabel}</span>'
         title = html.escape(c["header_left"])
         meta = html.escape(c["header_right"])
         src: Path | None = c.get("src")
@@ -96,6 +108,7 @@ def render_html_sheet(
                 <div class="card-title">{title}</div>
                 <div class="card-right">
                   <span class="card-meta">{meta}</span>
+                  {cap_pill}
                   <span class="pill" style="background:{bg};color:{fg};border-color:{fg}44">{label}</span>
                 </div>
               </div>
@@ -320,13 +333,14 @@ def cmd_record_step(args: argparse.Namespace) -> None:
         "title": args.title,
         "theme": args.theme,
         "status": args.status.lower(),
+        "capture": args.capture.lower(),
         "screenshot": screenshot_rel,
         "assertions": assertions,
         "notes": args.notes or "",
     }
     with (out / "timeline.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    print(f"Recorded [{entry['platform']}] {entry['step']} ({entry['screen']}, {entry['status']})")
+    print(f"Recorded [{entry['platform']}] {entry['step']} ({entry['screen']}, {entry['status']}, {entry['capture']})")
 
 
 def cmd_sheet(args: argparse.Namespace) -> None:
@@ -358,6 +372,7 @@ def cmd_sheet(args: argparse.Namespace) -> None:
                         "header_left": f"{item['step']} · {item['title']}",
                         "header_right": f"{item['persona']} · {item['theme']}",
                         "status": item["status"],
+                        "capture": item.get("capture", "live"),
                         "placeholder": f"MISSING ({item['screen']})",
                         "note": item.get("notes") or "",
                     }
@@ -399,12 +414,15 @@ def cmd_sheet(args: argparse.Namespace) -> None:
                         "header_left": f"{p.upper()} · {title}",
                         "header_right": theme,
                         "status": status,
+                        "capture": (item.get("capture", "live") if item else ""),
                         "placeholder": f"MISSING ON {p.upper()}",
                         "note": (item.get("notes") if item else "") or "",
                     }
                 )
 
         out_name = args.name or f"parity-{theme}.png"
+        if not out_name.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+            out_name = f"{out_name}.png"
         out_file = sheets_dir / out_name
         render_html_sheet(
             out_file,
@@ -436,6 +454,31 @@ def cmd_summarize(args: argparse.Namespace) -> None:
     scores = [float(r["score"]) for r in reports if "score" in r]
     avg_score = round(sum(scores) / len(scores), 2) if scores else 0.0
 
+    platform_averages: dict[str, float] = {}
+    for p in manifest["platforms"]:
+        pscores = [
+            float(r["platform_scores"][p])
+            for r in reports
+            if isinstance(r.get("platform_scores"), dict) and p in r["platform_scores"]
+        ]
+        if pscores:
+            platform_averages[p] = round(sum(pscores) / len(pscores), 2)
+
+    capture_modes: dict[str, list[str]] = {}
+    for r in rows:
+        mode = r.get("capture", "live")
+        modes = capture_modes.setdefault(r["platform"], [])
+        if mode not in modes:
+            modes.append(mode)
+
+    baseline_summary = None
+    if getattr(args, "baseline", ""):
+        bpath = Path(args.baseline).resolve()
+        if bpath.is_dir():
+            bpath = bpath / "SUMMARY.json"
+        if bpath.exists():
+            baseline_summary = json.loads(bpath.read_text(encoding="utf-8"))
+
     findings: list[dict[str, Any]] = []
     for r in reports:
         for f in r.get("findings", []):
@@ -450,7 +493,9 @@ def cmd_summarize(args: argparse.Namespace) -> None:
         "platforms": manifest["platforms"],
         "generated_at": now_iso(),
         "step_counts": by_platform,
+        "capture_modes": capture_modes,
         "average_judge_score": avg_score,
+        "platform_averages": platform_averages,
         "judge_reports": reports,
         "findings": findings,
     }
@@ -461,20 +506,47 @@ def cmd_summarize(args: argparse.Namespace) -> None:
         "",
         f"- **Platforms reviewed:** {', '.join(manifest['platforms'])}",
         f"- **Average panel score:** **{avg_score} / 10** ({len(reports)} judges)",
-        "",
-        "## Functional Step Results by Platform",
-        "",
-        "| Platform | Pass | Warn | Fail | Missing |",
-        "| :--- | :---: | :---: | :---: | :---: |",
     ]
+    if baseline_summary is not None:
+        b_avg = float(baseline_summary.get("average_judge_score", 0.0))
+        delta = round(avg_score - b_avg, 2)
+        sign = "+" if delta >= 0 else ""
+        lines.append(f"- **Baseline delta ({baseline_summary.get('tag', 'previous')}):** **{b_avg} -> {avg_score} ({sign}{delta})**")
+    lines.extend(
+        [
+            "",
+            "## Functional Step Results by Platform",
+            "",
+            "| Platform | Capture Mode | Panel Avg | Pass | Warn | Fail | Missing |",
+            "| :--- | :--- | :---: | :---: | :---: | :---: | :---: |",
+        ]
+    )
     for p in manifest["platforms"]:
         c = by_platform.get(p, {"pass": 0, "warn": 0, "fail": 0, "missing": 0})
-        lines.append(f"| {p} | {c.get('pass', 0)} | {c.get('warn', 0)} | {c.get('fail', 0)} | {c.get('missing', 0)} |")
+        modes = ", ".join(capture_modes.get(p, ["unknown"]))
+        pavg = f"{platform_averages[p]}/10" if p in platform_averages else "-"
+        if baseline_summary and p in baseline_summary.get("platform_averages", {}) and p in platform_averages:
+            bp = float(baseline_summary["platform_averages"][p])
+            dp = round(platform_averages[p] - bp, 2)
+            sp = "+" if dp >= 0 else ""
+            pavg = f"{platform_averages[p]}/10 ({sp}{dp})"
+        lines.append(f"| {p} | {modes} | {pavg} | {c.get('pass', 0)} | {c.get('warn', 0)} | {c.get('fail', 0)} | {c.get('missing', 0)} |")
 
     if reports:
+        base_judges = {
+            r.get("judge"): float(r["score"])
+            for r in (baseline_summary.get("judge_reports", []) if baseline_summary else [])
+            if "score" in r
+        }
         lines.extend(["", "## Multi-Persona Judge Panel", "", "| Judge | Score | Verdict | Summary |", "| :--- | :---: | :---: | :--- |"])
         for r in reports:
-            lines.append(f"| {r.get('judge')} | {r.get('score')}/10 | {r.get('verdict')} | {r.get('summary', '')} |")
+            sc = f"{r.get('score')}/10"
+            jname = r.get("judge")
+            if jname in base_judges and "score" in r:
+                dj = round(float(r["score"]) - base_judges[jname], 2)
+                sj = "+" if dj >= 0 else ""
+                sc = f"{r.get('score')}/10 ({sj}{dj})"
+            lines.append(f"| {jname} | {sc} | {r.get('verdict')} | {r.get('summary', '')} |")
 
     if findings:
         lines.extend(["", "## Prioritized Findings (P0 / P1 / P2)", ""])
@@ -513,6 +585,7 @@ def main() -> None:
     p_rec.add_argument("--title", required=True)
     p_rec.add_argument("--theme", default="light")
     p_rec.add_argument("--status", default="pass", choices=["pass", "warn", "fail", "missing", "info"])
+    p_rec.add_argument("--capture", default="live", choices=["live", "sandbox", "render", "preview"])
     p_rec.add_argument("--screenshot", default="")
     p_rec.add_argument("--assertions", default="")
     p_rec.add_argument("--notes", default="")
@@ -535,6 +608,7 @@ def main() -> None:
     p_sum = sub.add_parser("summarize")
     p_sum.add_argument("--out", required=True)
     p_sum.add_argument("--report", default="")
+    p_sum.add_argument("--baseline", default="", help="Previous run directory or SUMMARY.json for round-over-round deltas")
     p_sum.set_defaults(fn=cmd_summarize)
 
     args = parser.parse_args()

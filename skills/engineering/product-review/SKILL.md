@@ -16,7 +16,7 @@ compatibility: >-
   Works with any multi-platform desktop app (macOS, Windows, Linux) using isolated
   VMs (Tart for macOS/Linux, UTM for Windows 11) or Docker+Xvfb containers. Ships
   a zero-dependency Python 3 + headless Chrome harness (`scripts/product_review.py`).
-metadata: {"version":"1.0.0","emoji":"🧭","requires":{"bins":["python3"]}}
+metadata: {"version":"1.1.0","emoji":"🧭","requires":{"bins":["python3"]}}
 ---
 
 # Cross-Platform Product Review (Isolated Fresh-Install Journeys + Multi-Persona Panel)
@@ -41,11 +41,18 @@ python3 scripts/product_review.py init \
   --platforms macos,windows,linux
 ```
 
-### Step 2 - Define the Persona Journeys & Feature Matrix
+### Step 2 - Define the Persona Journeys & 100% Surface Coverage Checklist
 
-Cover **100% of user-facing capabilities** across at least 2 personas:
-- **Persona A (`first-time-user` / Utilisateur Lambda):** Public website download -> Installer -> Cold first launch -> Onboarding/Welcome -> Permission checks -> Model download state -> Empty workspace -> First real task.
+Cover **100% of user-facing capabilities** (not only the core domain screens!) across at least 2 personas:
+- **Persona A (`first-time-user` / Utilisateur Lambda):** Public website download -> Installer (signed vs SmartScreen/Gatekeeper) -> Cold first launch -> Onboarding/Welcome -> Permission checks -> Model download state -> Empty workspace -> First real task.
 - **Persona B (`power-user` / Avocat, Founder, Dev):** Populated multi-item workspace -> Core advanced features (search, playback, templates/AI, people/memory, agents/integrations) -> Every Settings tab -> Tray/menu interactions -> Light & Dark themes -> Non-English locale (e.g. FR) -> Edge cases (missing mic/audio, offline, quit/relaunch).
+
+**Mandatory 100% Product Surface Checklist** (audit against the canonical reference platform):
+1. **Installer & First-Run Onboarding**: signed binary/MSI/DMG, cold launch, Welcome copy & localization, inline profile/name setup, background download messaging.
+2. **Core Workspace & Empty States**: populated primary view, empty state when 0 items exist, playback/import/export actions, edit/rewrite/ask flows.
+3. **Model & AI Management**: every model tier (download progress, SHA-256 verification, RAM gating, upgrade nudge), on-disk model inventory & deleting unused models, voice/auxiliary model download banner, optional BYOK Cloud providers.
+4. **Every Settings Tab & Option**: verify every single tab present on the canonical platform (plus mark missing tabs with `--status missing`).
+5. **App Updates & System Integration**: current version badge, Auto-Update toggle, manual Check for Updates (both Settings and tray/menu), periodic check, busy-session safety guard, OS login autostart, tray/menu localization.
 
 ### Step 3 - Execute Isolated Platform Captures (One VM at a Time)
 
@@ -54,7 +61,7 @@ Follow [references/platforms.md](references/platforms.md) to drive each OS clean
 - **Linux:** Tart `kit-linux` (or Docker + Xvfb + lightweight WM; stop VM/container after capture).
 - **macOS:** Tart `kiku-lab-clean` clone or isolated `--render` + sandboxed binary test.
 
-After every step, record BOTH functional assertions AND the screenshot:
+After every step, record BOTH functional assertions AND the screenshot, with an **honest `--capture` provenance tag** (`live` for real VM/OS runtime, `sandbox` for isolated host binary, `render` for deterministic native UI render, `preview` for WebView/browser bundle preview when a VM is blocked):
 
 ```bash
 python3 scripts/product_review.py record-step \
@@ -66,10 +73,13 @@ python3 scripts/product_review.py record-step \
   --title "Welcome onboarding" \
   --theme light \
   --status warn \
+  --capture live \
   --screenshot "/tmp/win-welcome.png" \
   --assertions '{"installer_exit":0,"localized_fr":false,"models_progress_visible":true}' \
   --notes "Hardcoded English copy despite FR locale"
 ```
+
+Never stamp a synthetic preview as `live`: contact sheets automatically display an amber `PREVIEW` or blue `RENDER` badge beside `PASS` so the judge panel audits capture provenance honestly.
 
 When a feature/screen does NOT exist on a platform, still record it with `--status missing` (no screenshot) so parity sheets render an unmistakable `MISSING ON <OS>` red tile!
 
@@ -113,10 +123,11 @@ Save each judge's structured JSON verdict into `$RUN_DIR/judges/<judge>.json`.
 ```bash
 python3 scripts/product_review.py summarize \
   --out "$RUN_DIR" \
+  --baseline "$PREV_RUN_DIR" \
   --report "$RUN_DIR/SUMMARY.md"
 ```
 
-Present the executive scorecard, cross-platform parity matrix, key contact sheets, and prioritized **P0 / P1 / P2** action plan (with concrete code pointers for every fix).
+Pass `--baseline <previous-run-dir>` on iterative fix sprints (Round 2, Round 3...) to emit automatic Round-over-Round score deltas per platform and per persona. Present the executive scorecard, capture provenance boundaries, cross-platform parity matrix, key contact sheets, and prioritized **P0 / P1 / P2** action plan (with concrete code pointers for every fix).
 
 ## References & Scripts
 
