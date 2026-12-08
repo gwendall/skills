@@ -49,6 +49,8 @@ exec_ad() { npx --yes eas-cli@latest simulator:exec npx agent-device@latest "$@"
 
 exec_ad install-from-source "$EAS_SIM_ARTIFACT_URL" --platform ios
 exec_ad open "$BUNDLE_ID" --platform ios
+# Start device/network log capture immediately so 429s, 5xx, and JS errors are recorded
+exec_ad logs start || true
 exec_ad screenshot /tmp/$RUN_TAG/screenshots/01-launch.png
 exec_ad snapshot -i > /tmp/$RUN_TAG/snapshots/01-launch.txt
 
