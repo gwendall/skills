@@ -1,8 +1,34 @@
 {
-  "generated": "2026-12-10T11:00:46",
+  "generated": "2026-12-10T18:53:08",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
-  "count": 24,
+  "count": 25,
   "skills": [
+    {
+      "name": "anti-ai-slop-design",
+      "category": "engineering",
+      "description": "Design guardrails and mechanical linter to eliminate ugly AI-generated UI (\"AI slop\") across web and mobile apps. Enforces concrete visual anti-patterns starting with (1) banning single-side colored borders on rounded cards and (2) enforcing a strict, legible 2-3 size typography scale with zero microscopic text. Triggers on \"anti ai slop\", \"anti-ai-slop\", \"design slop\", \"fix ugly ai design\", \"audit ui design slop\", or before shipping any new frontend UI.",
+      "version": "0.1.0",
+      "updated": "2026-12-10",
+      "compatibility": "Works with any HTML, CSS, Tailwind, React, Next.js, Vue, Svelte, or React Native codebase. Ships a zero-dependency Python 3 scanner (`scripts/slop_check.py`).",
+      "requires": {
+        "bins": [
+          "python3"
+        ]
+      },
+      "emoji": "🎨",
+      "files": [
+        {
+          "path": "skills/engineering/anti-ai-slop-design/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/anti-ai-slop-design/SKILL.md",
+          "role": "skill"
+        },
+        {
+          "path": "skills/engineering/anti-ai-slop-design/scripts/slop_check.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/anti-ai-slop-design/scripts/slop_check.py",
+          "role": "script"
+        }
+      ]
+    },
     {
       "name": "blind-agent-eval",
       "category": "engineering",

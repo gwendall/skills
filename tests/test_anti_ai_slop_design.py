@@ -1,0 +1,101 @@
+import importlib.util
+import os
+import tempfile
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT_PATH = os.path.join(
+    REPO_ROOT,
+    "skills",
+    "engineering",
+    "anti-ai-slop-design",
+    "scripts",
+    "slop_check.py",
+)
+
+spec = importlib.util.spec_from_file_location("slop_check", SCRIPT_PATH)
+slop_check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(slop_check)
+
+
+class TestAntiAiSlopDesign(unittest.TestCase):
+    def _scan_snippet(self, filename: str, content: str, **kwargs):
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = os.path.join(tmp, filename)
+            with open(fp, "w", encoding="utf-8") as f:
+                f.write(content)
+            return slop_check.run_scan([fp], **kwargs)
+
+    def test_flags_single_side_colored_border_on_rounded_card_jsx(self):
+        jsx = """
+        export function Card() {
+          return <div className="rounded-xl border border-white/10 border-l-4 border-l-emerald-400 p-4">Hi</div>;
+        }
+        """
+        report = self._scan_snippet("Card.tsx", jsx)
+        rules = [f["rule"] for f in report["findings"]]
+        self.assertIn("single-side-rounded-border", rules)
+        self.assertGreaterEqual(report["errorCount"], 1)
+
+    def test_allows_clean_uniform_border_and_inset_pill_jsx(self):
+        jsx = """
+        export function CleanCard() {
+          return (
+            <div className="flex gap-3 rounded-xl border border-emerald-400/35 bg-emerald-400/10 p-4 text-base">
+              <span className="w-1 rounded-full bg-emerald-400" />
+              <p className="text-sm">Clean</p>
+            </div>
+          );
+        }
+        """
+        report = self._scan_snippet("CleanCard.tsx", jsx)
+        self.assertEqual(report["errorCount"], 0)
+        self.assertEqual(report["warningCount"], 0)
+
+    def test_flags_single_side_border_with_radius_in_css(self):
+        css = """
+        .active-card {
+          border-left: 4px solid #34d399;
+          border-radius: 12px;
+        }
+        """
+        report = self._scan_snippet("styles.css", css)
+        rules = [f["rule"] for f in report["findings"]]
+        self.assertIn("single-side-rounded-border", rules)
+
+    def test_allows_editorial_square_left_blockquote_in_css(self):
+        css = """
+        blockquote {
+          border-left: 3px solid #34d399;
+          border-radius: 0 0.6rem 0.6rem 0;
+          font-size: 1rem;
+        }
+        """
+        report = self._scan_snippet("prose.css", css)
+        self.assertEqual(report["errorCount"], 0)
+
+    def test_flags_micro_font_sizes_and_fractional_sprawl(self):
+        jsx = """
+        export function MessyType() {
+          return (
+            <div>
+              <span className="text-[10px]">tiny</span>
+              <span className="text-[11.5px]">also tiny</span>
+              <p className="text-[13.5px]">weird fractional</p>
+              <p className="text-[14.5px]">another fractional</p>
+              <p className="text-[15.5px]">more sprawl</p>
+              <h2 className="text-2xl">Title</h2>
+            </div>
+          );
+        }
+        """
+        report = self._scan_snippet("MessyType.tsx", jsx, max_sizes=4)
+        rules = [f["rule"] for f in report["findings"]]
+        self.assertIn("micro-font-size", rules)
+        self.assertIn("fractional-font-size", rules)
+        self.assertIn("font-size-proliferation", rules)
+        self.assertEqual(report["errorCount"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
