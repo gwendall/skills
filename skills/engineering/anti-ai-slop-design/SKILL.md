@@ -1,121 +1,149 @@
 ---
 name: anti-ai-slop-design
-description: Design guardrails and mechanical linter to eliminate ugly AI-generated UI ("AI slop") across web and mobile apps. Enforces concrete visual anti-patterns starting with (1) banning single-side colored borders on rounded cards and (2) enforcing a strict, legible 2-3 size typography scale with zero microscopic text. Triggers on "anti ai slop", "anti-ai-slop", "design slop", "fix ugly ai design", "audit ui design slop", or before shipping any new frontend UI.
+description: Design guardrails and deterministic scanner (`slop_check.py`) to eliminate ugly AI-generated UI ("AI slop") across web and mobile apps. Enforces 10 concrete anti-patterns: (1) no single-side colored borders on rounded cards, (2) strict 2-3 size legible typography with zero <12px text or fractional sprawl, (3) no gradient text or purple/neon glow slop, (4) no floating sparkle pills or fake live dots above headlines, (5) no unmotivated glassmorphism, (6) no fake macOS traffic-light dots, (7) no decorative emojis as UI icons, (8) no nested boxes-inside-boxes or cookie-cutter 3-card grids, (9) disciplined corner radii, and (10) no `transition: all`. Triggers on "anti ai slop", "anti-ai-slop", "design slop", "fix ugly ai design", "audit ui design slop", or before shipping any frontend UI.
 compatibility: Works with any HTML, CSS, Tailwind, React, Next.js, Vue, Svelte, or React Native codebase. Ships a zero-dependency Python 3 scanner (`scripts/slop_check.py`).
-metadata: {"version":"0.1.0","updated":"2026-12-10","openclaw":{"emoji":"🎨","requires":{"bins":["python3"]}}}
+metadata: {"version":"0.2.0","updated":"2026-12-10","openclaw":{"emoji":"🎨","requires":{"bins":["python3"]}}}
 ---
 
 # Anti-AI-Slop Design
 
-AI coding agents default to recognizable, ugly visual crutches ("AI slop") that make otherwise solid apps look cheap, cluttered, and obviously machine-generated.
+Unguided AI coding agents converge on the same recognizable visual crutches ("AI slop") scraped from 2020–2024 SaaS templates. They make real, well-engineered products look generic and cheaply generated.
 
-This skill is a **living rulebook + deterministic scanner** (`scripts/slop_check.py`) to catch and eliminate those visual anti-patterns **before** code ships. Follow every rule below when designing, building, or reviewing any UI.
-
----
-
-## Rulebook
-
-### Rule 1 — Never Combine a Single-Side Colored Accent Border with Rounded Corners
-
-**The AI slop tell:** Putting a thick colored border on one edge (usually `border-l-4 border-emerald-500` or `border-left: 3px solid ...`) on a **rounded** card, list item, callout, or active state (`rounded-lg`, `rounded-xl`, `rounded-2xl`, `border-radius: 12px`).
-
-**Why it fails:** When a single-side border bends into a `border-radius`, CSS renders an ugly curved/tapered wedge at the top-left and bottom-left corners. It visually screams generic AI template.
-
-- **DON'T:**
-  ```tsx
-  {/* UGLY: thick colored left border fighting rounded-xl corners */}
-  <div className="rounded-xl border border-white/10 border-l-4 border-l-emerald-400 bg-zinc-900 p-4">
-    Active item
-  </div>
-  ```
-  ```css
-  /* UGLY: single-side border on a rounded card */
-  .card-active {
-    border-radius: 12px;
-    border-left: 4px solid #34d399;
-  }
-  ```
-
-- **DO (pick one clean pattern instead):**
-  1. **Uniform perimeter highlight + subtle tint** (cleanest for active cards/rows):
-     ```tsx
-     <div className="rounded-xl border border-emerald-400/35 bg-emerald-400/10 p-4">
-       Active item
-     </div>
-     ```
-  2. **Inset vertical pill bar** (if you truly want a left indicator, detach it from the outer border radius using padding):
-     ```tsx
-     <div className="relative flex items-stretch gap-3 rounded-xl border border-white/10 bg-zinc-900 p-4">
-       <span className="w-1 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
-       <div>Active item</div>
-     </div>
-     ```
-  3. **Minimal dot / icon / background elevation** (for sidebar active states and selectable rows):
-     ```tsx
-     <a className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 font-medium text-white">
-       <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-       Overview
-     </a>
-     ```
-  4. **Pure square editorial rail** (only for text blockquotes where `border-radius: 0` on the bordered edge — never a rounded card):
-     ```css
-     blockquote {
-       border-left: 2px solid var(--accent);
-       border-radius: 0;
-       padding-left: 1rem;
-     }
-     ```
+**Golden Rule:** *No unmotivated design effects.* Every border, color, radius, shadow, and font size must serve hierarchy or function — if it is only there to "look modern", delete it.
 
 ---
 
-### Rule 2 — Strict, Legible Type Scale (Max 2–3 Core Sizes, Zero Microscopic Text)
+## The 10 Anti-AI-Slop Rules
 
-**The AI slop tell:** Inventing 8 to 15 arbitrary pixel sizes on one page (`text-[10px]`, `text-[10.5px]`, `text-[11px]`, `text-[11.5px]`, `text-[12px]`, `text-[12.5px]`, `text-[13px]`, `text-[13.5px]`, `text-[14.5px]`, `text-[15.5px]`, `text-[16.5px]`) and shrinking labels, metadata, and nav items to `10–11.5px` that strain human eyes.
+### Rule 1 — Never Combine a Single-Side Colored Border with Rounded Corners
 
-**Why it fails:** Arbitrary micro-variations break typographic rhythm and hierarchy, while sub-`12px` text hurts readability and accessibility on real screens.
+**The tell:** `border-l-4 border-l-emerald-400 rounded-xl` or `border-left: 4px solid ...; border-radius: 12px;` on active cards, callouts, or list items.
 
-- **Strict normalization budget:**
-  - Standardize every UI around **2 to 3 core text sizes** (plus optional hero/page display title on marketing pages):
-    1. **Heading / Title** (e.g. `text-2xl` / `text-3xl` for section headings; one display size for hero `h1`).
-    2. **Body (default)** — **`16px` (`1rem` / `text-base`)** for primary copy, inputs, and main reading content.
-    3. **Secondary / UI Chrome** — **`14px` (`0.875rem` / `text-sm`)** for nav links, buttons, table cells, metadata, and captions.
-  - **Create hierarchy through weight (`400` / `500` / `600`), color contrast (`ink` vs `ink-muted`), and whitespace** — NOT by inventing a new pixel size for every component.
-- **Hard legibility floor:**
-  - **Zero text under `12px`** anywhere in the UI (ban `text-[9px]`, `text-[10px]`, `text-[10.5px]`, `text-[11px]`, `text-[11.5px]`, `font-size: 0.65rem`–`0.72rem`).
-  - Keep `12px` (`text-xs`) strictly for rare, non-critical tokens (like a keyboard shortcut `<kbd>⌘K</kbd>` or compact badge) — never for navigation, descriptions, table content, or form labels.
-- **Ban arbitrary fractional pixel sprawl:**
-  - Never write `text-[12.5px]`, `text-[13.5px]`, `text-[14.5px]`, `text-[15.5px]`, `text-[16.5px]`. Snap every size to the normalized design tokens (`text-sm`, `text-base`, `text-xl`, etc.).
+**Why it fails:** A thick single-side border colliding with `border-radius` renders ugly tapered/beveled corner wedges.
+
+- **DON'T:** `<div className="rounded-xl border border-white/10 border-l-4 border-l-emerald-400 p-4">`
+- **DO:**
+  - Use a uniform perimeter highlight + subtle tint: `rounded-xl border border-emerald-400/35 bg-emerald-400/10`
+  - Or detach an inset vertical pill inside padded space: `<span className="w-1 shrink-0 rounded-full bg-emerald-400" />`
+  - Or keep a pure square editorial left rail (`rounded-none`) for text-only blockquotes.
 
 ---
 
-## Workflow (Design & Audit Loop)
+### Rule 2 — Strict, Legible Type Scale (Max 2–3 Core UI Sizes, Zero `< 12px` Text)
 
-### Step 1 — Run the Mechanical Slop Scanner
+**The tell:** Sprinkling 10–25 arbitrary pixel sizes (`text-[10px]`, `text-[10.5px]`, `text-[11px]`, `text-[11.5px]`, `text-[12.5px]`, `text-[13.5px]`, `text-[14.5px]`, `text-[15.5px]`) and shrinking nav items, labels, or captions below `12px`.
 
-Scan any frontend directory (`src/`, `app/`, `components/`, `site/src/`) to get an exact inventory of violations before reviewing visually:
+**Why it fails:** Unnormalized micro-variations destroy visual rhythm, and sub-`12px` text strains human eyes.
+
+- **Normalize to 2–3 core UI sizes** (+ display heading on landing pages):
+  1. **Body (default):** `16px` (`text-base`) for primary copy, paragraphs, and main reading content.
+  2. **Secondary / UI Chrome:** `14px` (`text-sm`) for navigation, buttons, code, table cells, metadata, and labels.
+  3. **Headings:** one section heading size (`24px`–`30px` / `text-2xl`–`text-3xl`) and one page/hero `h1`.
+- **Create hierarchy via weight (`400`/`500`/`600`), ink contrast, and spacing** — not by inventing `13.5px` vs `14.5px`.
+- **Hard floor:** **zero text under `12px`** anywhere in the UI; reserve `12px` (`text-xs`) strictly for rare micro-tokens like `<kbd>⌘K</kbd>`, never for navigation or descriptions.
+- **Zero fractional pixel classes:** ban `text-[10.5px]`, `text-[11.5px]`, `text-[12.5px]`, `text-[13.5px]`, `text-[14.5px]`, `text-[15.5px]`.
+
+---
+
+### Rule 3 — No Gradient Text or Purple/Neon Glow Slop
+
+**The tell:** `bg-clip-text text-transparent` rainbow/indigo/mint headlines, diagonal `from-purple-500 via-pink-500 to-indigo-500` washes, and colored neon button halos (`shadow-lg shadow-purple-500/30`).
+
+**Why it fails:** Gradient text is a lazy substitute for typographic hierarchy and reduces legibility. Colored drop-shadows muddy dark surfaces.
+
+- **DO:** Use crisp solid ink for headlines (or a single solid accent word if needed), solid flat buttons with clean hover states, and neutral surface elevation.
+
+---
+
+### Rule 4 — No Floating Sparkle Pills or Fake "Live" Status Dots Above Headlines
+
+**The tell:** A rounded pill floating above the hero `<h1>` with a pulsing green dot (`animate-ping` / `animate-pulse`) or sparkle emoji (`✨ Now in v2.0`, `● Live · Zero Deps`).
+
+**Why it fails:** Instant SaaS-template cliché. Status dots belong exclusively on **actual live telemetry** (connected/disconnected, running build, real-time stream) — never on static marketing copy.
+
+- **DO:** Let the headline lead directly, or use a plain unboxed typographic kicker line with zero pill border and zero fake status dot.
+
+---
+
+### Rule 5 — No Unmotivated Glassmorphism (`backdrop-blur` Everywhere)
+
+**The tell:** Wrapping every static card in `backdrop-blur-xl` + semi-transparent gradient fills over radial mesh blobs.
+
+**Why it fails:** Frosted glass only makes sense when real content scrolls *behind* a layer (sticky navbar, modal overlay, floating toolbar). On static cards over a flat canvas it just adds visual mud and GPU cost.
+
+- **DO:** Use solid, opaque elevated surfaces (`#0d1210`, `#131a17`) with clean 1px hairlines. Keep `backdrop-blur` strictly for overlays and sticky chrome.
+
+---
+
+### Rule 6 — No Fake macOS "Traffic Light" Window Dots
+
+**The tell:** Three decorative red/yellow/green circles (`bg-red-400` / `bg-yellow-400` / `bg-green-400` or `rose`/`amber`/`emerald`) slapped onto web cards, screenshots, or code blocks.
+
+**Why it fails:** Pure visual clutter copied from code-screenshot tools. Real engineering tools label their panels with real filenames, paths, or commands — not fake OS buttons that do nothing.
+
+---
+
+### Rule 7 — No Decorative Emojis as UI Icons
+
+**The tell:** Using `✨`, `🚀`, `⚡`, `✦`, `🔥`, `💡`, `🎯` as navigation icons, section bullets, or button prefixes.
+
+**Why it fails:** Emojis render inconsistently across OSes (Apple vs Windows vs Linux Noto), break stroke consistency, and read as raw LLM output.
+
+- **DO:** Use plain typography or crisp single-stroke monochrome SVG icons (Lucide/Heroicons/custom) with consistent stroke width.
+
+---
+
+### Rule 8 — Flatten Nested Cards ("Boxes Inside Boxes") & Break Cookie-Cutter 3-Card Grids
+
+**The tell:** A rounded bordered card containing smaller rounded bordered cards containing bordered inner pills — or identical 3-across feature grids where every card has `[icon-in-tinted-square] + [title] + [2 grey lines]`.
+
+**Why it fails:** Boxing every sub-element is a crutch for weak spacing and alignment; uniform card rows communicate zero visual priority.
+
+- **DO:** Maximum **one** bordered surface per visual region. Separate internal sections with spacing, subtle dividers, or tonal background steps instead of nested rounded borders. Vary layout structure across sections (split panels, typographic lists, tables, interactive demos).
+
+---
+
+### Rule 9 — Disciplined Corner Radius Scale
+
+**The tell:** Mixing arbitrary radii (`rounded-[8px]`, `rounded-2xl`, `rounded-3xl`, `rounded-full` pill buttons next to sharp inputs) on the same page.
+
+**DO:** Pick a cohesive 2-step radius system (e.g. `rounded-lg` for controls/inputs/buttons, `rounded-xl` for cards/panels) and apply it consistently across the entire product.
+
+---
+
+### Rule 10 — No `transition: all` or Gratuitous Infinite Animations
+
+**The tell:** CSS `transition: all 200ms` or Tailwind `transition-all`, plus looping bounce/pulse/float animations on static landing-page elements.
+
+**Why it fails:** `transition: all` triggers unwanted layout/reflow transitions and hurts frame stability; unmotivated loops distract from reading.
+
+- **DO:** Transition only explicit properties (`transition-colors`, `transition-opacity`, `transition-transform`) and respect `@media (prefers-reduced-motion: reduce)`.
+
+---
+
+## Workflow
+
+### Step 1 — Run the Deterministic Slop Scanner
 
 ```bash
 python3 scripts/slop_check.py scan --targets src/
 ```
 
-Optional JSON output for CI or scripts:
+Strict mode (fail CI on warnings too):
 
 ```bash
-python3 scripts/slop_check.py scan --targets src/ --max-sizes 4 --json
+python3 scripts/slop_check.py scan --targets src/ --max-sizes 6 --strict --json
 ```
 
-The scanner checks:
-- **`single-side-rounded-border`** (Rule 1): flags JSX/HTML classes combining `border-[ltrb]-...` with `rounded-...` (excluding `rounded-none`), and CSS blocks combining `border-left`/`border-right`/`border-top`/`border-bottom` with `border-radius` on the same element.
-- **`micro-font-size`** (Rule 2): flags any font size `< 12px` (`< 0.75rem`) in Tailwind arbitrary classes (`text-[11px]`, `text-[10.5px]`) or CSS `font-size`.
-- **`fractional-font-size`** (Rule 2): flags arbitrary fractional sizes (`text-[12.5px]`, `text-[13.5px]`, `text-[14.5px]`, `text-[15.5px]`) that break scale normalization.
-- **`font-size-proliferation`** (Rule 2): reports every distinct font size used across the scanned target and flags when the total exceeds `--max-sizes` (default `5`, counting 2–3 core UI sizes + up to 2 heading/display sizes).
+What `slop_check.py` catches automatically:
+- **Rule 1 (`single-side-rounded-border`)**: thick/colored single-side border combined with `rounded-*` / `border-radius`.
+- **Rule 2 (`micro-font-size`, `fractional-font-size`, `font-size-proliferation`)**: `< 12px` text, fractional `text-[12.5px]`/`text-[13.5px]` sprawl, and total distinct font sizes exceeding budget.
+- **Rule 3 (`gradient-text`, `purple-slop-gradient`, `colored-glow-shadow`)**: `bg-clip-text text-transparent`, `background-clip: text`, purple/pink/indigo gradient washes, and neon `shadow-<color>-...` glows.
+- **Rule 4 (`fake-live-pulse`)**: `animate-ping` / `animate-pulse` decorative status dots.
+- **Rule 6 (`fake-traffic-lights`)**: macOS red/yellow/green decorative dots inside components.
+- **Rule 7 (`decorative-ui-emoji`)**: `✨`, `🚀`, `⚡`, `✦`, `🔥`, `💡`, `🎯` embedded in JSX/HTML UI elements.
+- **Rule 10 (`transition-all`)**: `transition-all` or `transition: all`.
 
-### Step 2 — Refactor Violations to Clean Tokens
+### Step 2 — Refactor & Re-Scan Until Clean
 
-1. Replace single-side rounded card borders with uniform borders + tint, inset pills, or crisp active backgrounds.
-2. Collapse all scattered font sizes into a documented 2–3 size core scale (`text-sm` / `text-base` / heading) with zero text below `12px` (and `14px+` for all readable UI copy).
-3. Re-run `python3 scripts/slop_check.py scan --targets <dir>` until exit code is `0`.
-
-### Step 3 — Extend the Rulebook Over Time
-
-Whenever a new recurring AI design anti-pattern shows up in real reviews, add it as **Rule N** in this `SKILL.md` AND add a matching deterministic check + regression test in `scripts/slop_check.py`.
+Fix every error and warning using the patterns above, re-run `slop_check.py scan --strict`, and perform a visual screenshot check across desktop and mobile viewports.

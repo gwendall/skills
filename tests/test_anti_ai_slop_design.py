@@ -96,6 +96,45 @@ class TestAntiAiSlopDesign(unittest.TestCase):
         self.assertIn("font-size-proliferation", rules)
         self.assertEqual(report["errorCount"], 2)
 
+    def test_flags_extended_slop_rules_3_4_6_7_10(self):
+        jsx = """
+        export function SlopShowcase() {
+          return (
+            <section className="bg-gradient-to-r from-purple-500 to-pink-500 transition-all">
+              <div className="flex gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-rose-400/70" />
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-400/70" />
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/70" />
+              </div>
+              <span className="h-2 w-2 rounded-full animate-ping bg-emerald-400" />
+              <h1 className="bg-clip-text text-transparent">AI Slop</h1>
+              <button className="shadow-lg shadow-emerald-500/25"><span>⚡</span>Go</button>
+            </section>
+          );
+        }
+        """
+        report = self._scan_snippet("SlopShowcase.tsx", jsx)
+        rules = {f["rule"] for f in report["findings"]}
+        self.assertIn("gradient-text", rules)
+        self.assertIn("purple-slop-gradient", rules)
+        self.assertIn("colored-glow-shadow", rules)
+        self.assertIn("fake-live-pulse", rules)
+        self.assertIn("fake-traffic-lights", rules)
+        self.assertIn("decorative-ui-emoji", rules)
+        self.assertIn("transition-all", rules)
+
+    def test_flags_css_gradient_text_and_transition_all(self):
+        css = """
+        .hero-title {
+          background-clip: text;
+          transition: all 180ms ease;
+        }
+        """
+        report = self._scan_snippet("hero.css", css)
+        rules = {f["rule"] for f in report["findings"]}
+        self.assertIn("gradient-text", rules)
+        self.assertIn("transition-all", rules)
+
 
 if __name__ == "__main__":
     unittest.main()

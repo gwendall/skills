@@ -1,13 +1,13 @@
 {
-  "generated": "2026-12-10T18:53:08",
+  "generated": "2026-12-10T18:59:10",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
   "count": 25,
   "skills": [
     {
       "name": "anti-ai-slop-design",
       "category": "engineering",
-      "description": "Design guardrails and mechanical linter to eliminate ugly AI-generated UI (\"AI slop\") across web and mobile apps. Enforces concrete visual anti-patterns starting with (1) banning single-side colored borders on rounded cards and (2) enforcing a strict, legible 2-3 size typography scale with zero microscopic text. Triggers on \"anti ai slop\", \"anti-ai-slop\", \"design slop\", \"fix ugly ai design\", \"audit ui design slop\", or before shipping any new frontend UI.",
-      "version": "0.1.0",
+      "description": "Design guardrails and deterministic scanner (`slop_check.py`) to eliminate ugly AI-generated UI (\"AI slop\") across web and mobile apps. Enforces 10 concrete anti-patterns: (1) no single-side colored borders on rounded cards, (2) strict 2-3 size legible typography with zero <12px text or fractional sprawl, (3) no gradient text or purple/neon glow slop, (4) no floating sparkle pills or fake live dots above headlines, (5) no unmotivated glassmorphism, (6) no fake macOS traffic-light dots, (7) no decorative emojis as UI icons, (8) no nested boxes-inside-boxes or cookie-cutter 3-card grids, (9) disciplined corner radii, and (10) no `transition: all`. Triggers on \"anti ai slop\", \"anti-ai-slop\", \"design slop\", \"fix ugly ai design\", \"audit ui design slop\", or before shipping any frontend UI.",
+      "version": "0.2.0",
       "updated": "2026-12-10",
       "compatibility": "Works with any HTML, CSS, Tailwind, React, Next.js, Vue, Svelte, or React Native codebase. Ships a zero-dependency Python 3 scanner (`scripts/slop_check.py`).",
       "requires": {

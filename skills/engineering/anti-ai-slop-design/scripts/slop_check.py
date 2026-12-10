@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""Deterministic Anti-AI-Slop Design scanner.
+"""Deterministic Anti-AI-Slop Design scanner (v0.2.0).
 
 Checks frontend source files (HTML, CSS, SCSS, JSX, TSX, Vue, Svelte) for:
-  Rule 1: single-side-rounded-border  (single-side accent border + border-radius)
-  Rule 2a: micro-font-size            (font size < 12px / < 0.75rem)
-  Rule 2b: fractional-font-size       (arbitrary fractional sizes like text-[12.5px])
-  Rule 2c: font-size-proliferation    (too many distinct font sizes across the UI)
+  Rule 1:  single-side-rounded-border  (single-side accent border + border-radius)
+  Rule 2a: micro-font-size             (font size < 12px / < 0.75rem)
+  Rule 2b: fractional-font-size        (arbitrary fractional sizes like text-[12.5px])
+  Rule 2c: font-size-proliferation     (too many distinct font sizes across the UI)
+  Rule 3a: gradient-text               (background-clip: text / bg-clip-text text-transparent)
+  Rule 3b: purple-slop-gradient        (generic purple/indigo/pink gradient wash)
+  Rule 3c: colored-glow-shadow         (neon colored drop shadow like shadow-emerald-500/25)
+  Rule 4:  fake-live-pulse             (animate-ping / animate-pulse status dot slop)
+  Rule 6:  fake-traffic-lights         (decorative macOS red/yellow/green window dots)
+  Rule 7:  decorative-ui-emoji         (sparkle/rocket/lightning emoji used as UI icon)
+  Rule 10: transition-all              (transition: all / transition-all)
 
 Zero external dependencies (Python 3 stdlib only).
 """
@@ -43,7 +50,6 @@ SKIP_DIRS = {
     "__pycache__",
 }
 
-# Standard Tailwind font-size utility map (approximate px values for normalization)
 TW_SIZE_PX = {
     "text-xs": 12.0,
     "text-sm": 14.0,
@@ -69,7 +75,7 @@ TW_ARBITRARY_TEXT_RE = re.compile(r"\b(?:[a-z0-9-]+:)*text-\[(\d+(?:\.\d+)?)(px|
 TW_NAMED_TEXT_RE = re.compile(r"\b(?:[a-z0-9-]+:)*(text-(?:xs|sm|base|lg|xl|[2-9]xl))\b")
 CSS_FONT_SIZE_RE = re.compile(r"font-size\s*:\s*(\d+(?:\.\d+)?)(px|rem|em)\b", re.IGNORECASE)
 
-# Rule 1 patterns in class lists
+# Rule 1
 TW_SINGLE_SIDE_BORDER_RE = re.compile(
     r"\b(?:[a-z0-9-]+:)*border-(?:[ltrbs]|e)-(?:[248]|\[\d+px\]|[a-z]+-\d+)\b"
 )
@@ -78,13 +84,38 @@ TW_ROUNDED_RE = re.compile(
 )
 TW_ROUNDED_NONE_RE = re.compile(r"\b(?:[a-z0-9-]+:)*rounded-none\b")
 
-# Rule 1 in CSS blocks
 CSS_BLOCK_RE = re.compile(r"([^{}@]+)\{([^{}]+)\}", re.DOTALL)
 CSS_SINGLE_SIDE_BORDER_RE = re.compile(
     r"border-(?:left|right|top|bottom)(?:-width)?\s*:\s*([^;]+);",
     re.IGNORECASE,
 )
 CSS_BORDER_RADIUS_RE = re.compile(r"border-radius\s*:\s*([^;]+);", re.IGNORECASE)
+
+# Rule 3: gradient text, purple slop, neon colored shadows
+CSS_GRADIENT_TEXT_RE = re.compile(r"(?:-webkit-)?background-clip\s*:\s*text\b", re.IGNORECASE)
+TW_GRADIENT_TEXT_RE = re.compile(r"\bbg-clip-text\b.*\btext-transparent\b|\btext-transparent\b.*\bbg-clip-text\b")
+TW_PURPLE_SLOP_RE = re.compile(
+    r"\bfrom-(?:purple|violet|indigo|fuchsia)-\d+\b.*\b(?:via|to)-(?:pink|purple|indigo|cyan|blue|fuchsia)-\d+\b"
+)
+TW_COLORED_GLOW_RE = re.compile(
+    r"\bshadow-(?:emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|red|orange|amber|yellow|lime|green)-\d+(?:/\d+)?\b"
+)
+
+# Rule 4: fake pulsing live dot
+TW_PULSE_DOT_RE = re.compile(r"\brounded-full\b.*\banimate-(?:ping|pulse)\b|\banimate-(?:ping|pulse)\b.*\brounded-full\b")
+
+# Rule 6: fake macOS traffic light dots in markup
+TRAFFIC_LIGHTS_RE = re.compile(
+    r"bg-(?:red|rose)-\d+[^\n]{0,120}\n[^\n]{0,120}bg-(?:yellow|amber)-\d+[^\n]{0,120}\n[^\n]{0,120}bg-(?:green|emerald)-\d+",
+    re.IGNORECASE,
+)
+
+# Rule 7: decorative emojis used as UI icons inside JSX/HTML tags
+UI_EMOJI_RE = re.compile(r">[^<>{}\n]{0,12}([✨🚀⚡✦🔥💡🎯])[^<>{}\n]{0,12}<")
+
+# Rule 10: transition: all / transition-all
+CSS_TRANSITION_ALL_RE = re.compile(r"transition\s*:\s*all\b", re.IGNORECASE)
+TW_TRANSITION_ALL_RE = re.compile(r"\b(?:[a-z0-9-]+:)*transition-all\b")
 
 
 def to_px(value: float, unit: str) -> float:
@@ -124,7 +155,6 @@ def is_nonzero_radius(val: str) -> bool:
     v = val.strip().lower()
     if v in ("0", "0px", "0rem", "none"):
         return False
-    # Allow explicit editorial zero on the bordered side like `0 0.6rem 0.6rem 0`
     parts = v.split()
     if len(parts) == 4 and parts[0] in ("0", "0px") and parts[3] in ("0", "0px"):
         return False
@@ -135,7 +165,6 @@ def is_accent_side_border(val: str) -> bool:
     v = val.strip().lower()
     if v in ("0", "0px", "none"):
         return False
-    # Ignore thin structural 1px hairlines (e.g. TOC divider `border-left: 1px solid var(--hairline)`)
     m = re.search(r"(\d+(?:\.\d+)?)px", v)
     if m and float(m.group(1)) <= 1.0:
         return False
@@ -159,7 +188,6 @@ def scan_file(filepath: str, min_px: float):
         raw_cls = next((g for g in m.groups() if g is not None), "")
         if not raw_cls:
             continue
-        # Strip JS template expressions like ${...} cleanly while keeping static class tokens
         cls_clean = re.sub(r"\$\{[^}]*\}", " ", raw_cls)
         line = line_number_at(text, m.start())
 
@@ -175,6 +203,74 @@ def scan_file(filepath: str, min_px: float):
                     "line": line,
                     "match": f"{side_match.group(0)} + {rounded_match.group(0).strip()}",
                     "message": "Single-side colored/thick border combined with rounded corners creates ugly corner wedges. Use a uniform perimeter border, background tint, or inset pill instead.",
+                }
+            )
+
+        # Rule 3a: Tailwind gradient text
+        if TW_GRADIENT_TEXT_RE.search(cls_clean):
+            findings.append(
+                {
+                    "rule": "gradient-text",
+                    "severity": "warning",
+                    "file": filepath,
+                    "line": line,
+                    "match": "bg-clip-text text-transparent",
+                    "message": "Gradient text is an AI slop cliché. Use solid high-contrast ink and establish hierarchy via weight and spacing.",
+                }
+            )
+
+        # Rule 3b: purple slop gradient
+        pm = TW_PURPLE_SLOP_RE.search(cls_clean)
+        if pm:
+            findings.append(
+                {
+                    "rule": "purple-slop-gradient",
+                    "severity": "warning",
+                    "file": filepath,
+                    "line": line,
+                    "match": pm.group(0),
+                    "message": "Generic purple/indigo/pink gradient wash screams unguided AI template.",
+                }
+            )
+
+        # Rule 3c: neon colored glow shadows
+        gm = TW_COLORED_GLOW_RE.search(cls_clean)
+        if gm:
+            findings.append(
+                {
+                    "rule": "colored-glow-shadow",
+                    "severity": "warning",
+                    "file": filepath,
+                    "line": line,
+                    "match": gm.group(0),
+                    "message": "Colored neon glow shadow muddies surfaces. Use crisp borders or neutral elevation.",
+                }
+            )
+
+        # Rule 4: fake live pulsing status dot
+        if TW_PULSE_DOT_RE.search(cls_clean):
+            findings.append(
+                {
+                    "rule": "fake-live-pulse",
+                    "severity": "warning",
+                    "file": filepath,
+                    "line": line,
+                    "match": "rounded-full + animate-ping/pulse",
+                    "message": "Pulsing status dots on static UI are an AI slop tell. Only animate real live telemetry.",
+                }
+            )
+
+        # Rule 10: transition-all
+        tm_all = TW_TRANSITION_ALL_RE.search(cls_clean)
+        if tm_all:
+            findings.append(
+                {
+                    "rule": "transition-all",
+                    "severity": "warning",
+                    "file": filepath,
+                    "line": line,
+                    "match": tm_all.group(0),
+                    "message": "Avoid `transition-all`. Transition explicit properties like `transition-colors` or `transition-opacity`.",
                 }
             )
 
@@ -211,7 +307,7 @@ def scan_file(filepath: str, min_px: float):
                     }
                 )
 
-        # Track named Tailwind sizes for scale proliferation count
+        # Track named Tailwind sizes
         for nm in TW_NAMED_TEXT_RE.finditer(cls_clean):
             name = nm.group(1)
             px = TW_SIZE_PX.get(name)
@@ -219,7 +315,32 @@ def scan_file(filepath: str, min_px: float):
                 token = f"{px:g}px"
                 sizes_seen[token] = sizes_seen.get(token, 0) + 1
 
-    # 2. Inspect CSS rules
+    # 2. Markup-level slop checks (Rule 6 traffic lights, Rule 7 decorative emojis)
+    if ext in (".jsx", ".tsx", ".html", ".vue", ".svelte", ".astro"):
+        for tlm in TRAFFIC_LIGHTS_RE.finditer(text):
+            findings.append(
+                {
+                    "rule": "fake-traffic-lights",
+                    "severity": "warning",
+                    "file": filepath,
+                    "line": line_number_at(text, tlm.start()),
+                    "match": "red/amber/green decorative dots",
+                    "message": "Decorative macOS traffic-light dots are AI slop clutter. Label panels with real filenames or commands instead.",
+                }
+            )
+        for em in UI_EMOJI_RE.finditer(text):
+            findings.append(
+                {
+                    "rule": "decorative-ui-emoji",
+                    "severity": "warning",
+                    "file": filepath,
+                    "line": line_number_at(text, em.start()),
+                    "match": em.group(1),
+                    "message": f"Decorative emoji '{em.group(1)}' used as a UI icon. Use plain text or a clean monochrome SVG icon.",
+                }
+            )
+
+    # 3. Inspect CSS rules
     if ext in (".css", ".scss", ".sass", ".less", ".html", ".vue", ".svelte", ".astro"):
         for bm in CSS_BLOCK_RE.finditer(text):
             body = bm.group(2)
@@ -247,6 +368,30 @@ def scan_file(filepath: str, min_px: float):
                     }
                 )
 
+            if CSS_GRADIENT_TEXT_RE.search(body):
+                findings.append(
+                    {
+                        "rule": "gradient-text",
+                        "severity": "warning",
+                        "file": filepath,
+                        "line": block_line,
+                        "match": "background-clip: text",
+                        "message": "CSS gradient text is an AI slop tell. Use solid high-contrast color instead.",
+                    }
+                )
+
+            if CSS_TRANSITION_ALL_RE.search(body):
+                findings.append(
+                    {
+                        "rule": "transition-all",
+                        "severity": "warning",
+                        "file": filepath,
+                        "line": block_line,
+                        "match": "transition: all",
+                        "message": "Avoid `transition: all` in CSS. Transition only explicit properties.",
+                    }
+                )
+
             for fm in CSS_FONT_SIZE_RE.finditer(body):
                 val = float(fm.group(1))
                 unit = fm.group(2)
@@ -269,7 +414,7 @@ def scan_file(filepath: str, min_px: float):
     return findings, sizes_seen
 
 
-def run_scan(targets, min_px=12.0, max_sizes=5):
+def run_scan(targets, min_px=12.0, max_sizes=6):
     all_findings = []
     global_sizes = {}
     scanned_files = 0
@@ -319,8 +464,8 @@ def main():
     p_scan.add_argument(
         "--max-sizes",
         type=int,
-        default=5,
-        help="Max distinct font sizes across scanned project before warning (default: 5)",
+        default=6,
+        help="Max distinct font sizes across scanned project before warning (default: 6)",
     )
     p_scan.add_argument("--strict", action="store_true", help="Exit non-zero on warnings as well as errors")
     p_scan.add_argument("--json", action="store_true", help="Print JSON report")
