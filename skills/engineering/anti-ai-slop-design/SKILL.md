@@ -1,8 +1,8 @@
 ---
 name: anti-ai-slop-design
-description: Design guardrails and deterministic scanner (`slop_check.py`) to eliminate ugly AI-generated UI ("AI slop") across web and mobile apps. Enforces 10 concrete anti-patterns: (1) no single-side colored borders on rounded cards, (2) strict 2-3 size legible typography with zero <12px text or fractional sprawl, (3) no gradient text or purple/neon glow slop, (4) no floating sparkle pills or fake live dots above headlines, (5) no unmotivated glassmorphism, (6) no fake macOS traffic-light dots, (7) no decorative emojis as UI icons, (8) no nested boxes-inside-boxes or cookie-cutter 3-card grids, (9) disciplined corner radii, and (10) no `transition: all`. Triggers on "anti ai slop", "anti-ai-slop", "design slop", "fix ugly ai design", "audit ui design slop", or before shipping any frontend UI.
+description: Design guardrails and deterministic scanner (`slop_check.py`) to eliminate ugly AI-generated UI ("AI slop") across web and mobile apps. Enforces 14 concrete, non-dogmatic rules: (1) no single-side colored borders on rounded cards, (2) strict 2-3 size legible typography with zero <12px text or fractional sprawl, (3) no gradient text or purple/neon glow slop, (4) no floating sparkle pills or fake live dots above headlines, (5) no unmotivated glassmorphism, (6) no fake macOS traffic-light dots, (7) no decorative emojis as UI icons, (8) no nested boxes-inside-boxes or cookie-cutter 3-card grids, (9) disciplined corner radii, (10) no `transition: all`, (11) real tabs instead of ambiguous floating pill buttons, (12) no repetitive eyebrow kickers above every section H2, (13) styled scrollbars & true syntax-highlighted code/terminal blocks, and (14) neutral canvas + generous spacing instead of monochrome-tinted walls of text. Triggers on "anti ai slop", "anti-ai-slop", "design slop", "fix ugly ai design", "audit ui design slop", or before shipping any frontend UI.
 compatibility: Works with any HTML, CSS, Tailwind, React, Next.js, Vue, Svelte, or React Native codebase. Ships a zero-dependency Python 3 scanner (`scripts/slop_check.py`).
-metadata: {"version":"0.2.0","updated":"2026-12-10","openclaw":{"emoji":"🎨","requires":{"bins":["python3"]}}}
+metadata: {"version":"0.3.0","updated":"2026-12-10","openclaw":{"emoji":"🎨","requires":{"bins":["python3"]}}}
 ---
 
 # Anti-AI-Slop Design
@@ -13,7 +13,7 @@ Unguided AI coding agents converge on the same recognizable visual crutches ("AI
 
 ---
 
-## The 10 Anti-AI-Slop Rules
+## The 14 Anti-AI-Slop Rules
 
 ### Rule 1 — Never Combine a Single-Side Colored Border with Rounded Corners
 
@@ -118,6 +118,50 @@ Unguided AI coding agents converge on the same recognizable visual crutches ("AI
 **Why it fails:** `transition: all` triggers unwanted layout/reflow transitions and hurts frame stability; unmotivated loops distract from reading.
 
 - **DO:** Transition only explicit properties (`transition-colors`, `transition-opacity`, `transition-transform`) and respect `@media (prefers-reduced-motion: reduce)`.
+
+---
+
+### Rule 11 — Use Real Tabs, Not Ambiguous Floating Pill-Buttons
+
+**The tell:** A row of disconnected, bordered rounded buttons separated by `gap-2` acting as a view switcher (looking like neither tabs nor action buttons).
+
+**Why it fails:** Users cannot tell at a glance whether clicking triggers an action or switches a view.
+
+- **DO:** Use one of two unmistakable tab patterns:
+  1. **Underline tabs:** a continuous bottom border (`border-b`) with a crisp active bottom indicator (`border-b-2`).
+  2. **Segmented control:** a single unified track (`inline-flex rounded-lg border p-1`) where only the active segment receives elevated surface contrast.
+
+---
+
+### Rule 12 — Skip Repetitive Eyebrow Kickers Above Every Section Heading
+
+**The tell:** Putting a small uppercase/colored kicker label (`ENGINEERED FOR TEAMS`, `HONEST COMPARISON`, `ZERO LOCK-IN`) mechanically above every single `<h2>` on a landing page.
+
+**Why it fails:** Adds vertical noise and repeats what the heading already says.
+
+- **DO:** Let one clear, strong `<h2>` introduce each section. Reserve a kicker for at most one top-of-page category label when it conveys concrete metadata.
+
+---
+
+### Rule 13 — Style Scrollbars & Always Syntax-Highlight Code Surfaces
+
+**The tell:** Bright white default OS scrollbars jarring inside dark modals/code panels, and raw monochrome `<pre>` blocks masquerading as interactive code or terminal demos.
+
+- **DO:**
+  - Add restrained custom scrollbar styling (`scrollbar-width: thin; scrollbar-color: ...` plus `::-webkit-scrollbar`) that matches both light and dark surfaces.
+  - Always load a real monospace typeface (`Geist Mono`, `JetBrains Mono`, `IBM Plex Mono`) and syntax-highlight every code example (e.g. with Shiki). Make terminal output visually distinct from source code panels.
+
+---
+
+### Rule 14 — Neutral Canvas + Generous Whitespace (Not Tinted Walls of Text)
+
+**The tell:** Tinting the entire background, borders, text, and buttons in one neon hue (e.g. dark greenish-black with green everywhere), decorating the hero with a generic CSS square grid, and packing dense paragraphs tightly together.
+
+- **DO:**
+  - Build on a **pure neutral canvas** (warm editorial paper light mode, pure neutral charcoal dark mode, or a user-controlled Light/Dark toggle) and spend your single accent color sparingly on primary CTAs and active states.
+  - Pair a distinctive, legible sans-serif (`Geist`, `IBM Plex Sans`, `Plus Jakarta Sans`) with a real monospace font rather than unstyled defaults.
+  - Cut 30% of redundant copy and give sections generous vertical breathing room (`py-24`–`py-28`).
+  - *Avoid dogma:* Subtle neutral shadows on real floating layers (modals, popovers) remain useful for Z-depth; skip decorative gimmicks like invented "custom polygon shapes" on developer tools.
 
 ---
 
