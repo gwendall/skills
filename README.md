@@ -20,6 +20,7 @@ My agent skills for Claude Code, Codex and compatible runtimes, grouped by categ
 | [blind-skill-eval](skills/engineering/blind-skill-eval) | Battle-test agent skills (`SKILL.md`, `.zip` bundles) and cross-runtime plugins with a deterministic budget/link/manifest probe and blind multi-model A/B evaluation. |
 | [blind-ui-eval](skills/engineering/blind-ui-eval) | Battle-test live UIs across desktop web, mobile web, native mobile, smartwatch, smart TV (10-foot D-pad), and spatial VR/AR/MR headsets with zero codebase or `data-testid` access. |
 | [blind-agent-eval](skills/engineering/blind-agent-eval) | Red-team and battle-test live AI agents, email/ops assistants, and delegation runtimes (indirect prompt injection, privilege/grant escalation, approval & concurrency invariants, idempotency, auditability). |
+| [blind-copy-eval](skills/engineering/blind-copy-eval) | Audit every user-facing word across web, mobile, i18n, and legal docs with a deterministic mechanical probe + 4-judge blind editorial panel (spelling, proper nouns, voice, pricing truth, i18n, and IP/store compliance). |
 
 ### Workstation
 
@@ -113,7 +114,8 @@ Idempotent; re-run it after a `git pull`. Skills are flattened by name, so skill
 │   │   ├── blind-lib-eval/
 │   │   ├── blind-skill-eval/
 │   │   ├── blind-ui-eval/
-│   │   └── blind-agent-eval/
+│   │   ├── blind-agent-eval/
+│   │   └── blind-copy-eval/
 │   ├── workstation/
 │   │   ├── safe-disk-cleanup/
 │   │   ├── safe-memory-manager/

@@ -1,7 +1,7 @@
 {
-  "generated": "2026-12-07T16:10:41",
+  "generated": "2026-12-10T11:00:46",
   "baseUrl": "https://raw.githubusercontent.com/gwendall/skills/main",
-  "count": 20,
+  "count": 24,
   "skills": [
     {
       "name": "blind-agent-eval",
@@ -99,6 +99,65 @@
       ]
     },
     {
+      "name": "blind-copy-eval",
+      "category": "engineering",
+      "description": ">-",
+      "version": "1.0.0",
+      "updated": null,
+      "compatibility": ">-",
+      "requires": null,
+      "emoji": null,
+      "files": [
+        {
+          "path": "skills/engineering/blind-copy-eval/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-copy-eval/SKILL.md",
+          "role": "skill"
+        },
+        {
+          "path": "skills/engineering/blind-copy-eval/references/checklist.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-copy-eval/references/checklist.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-copy-eval/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-copy-eval/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-copy-eval/scripts/copy_probe.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-copy-eval/scripts/copy_probe.py",
+          "role": "script"
+        }
+      ]
+    },
+    {
+      "name": "blind-experience-eval",
+      "category": "engineering",
+      "description": ">-",
+      "version": "1.0.0",
+      "updated": null,
+      "compatibility": ">-",
+      "requires": null,
+      "emoji": null,
+      "files": [
+        {
+          "path": "skills/engineering/blind-experience-eval/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-experience-eval/SKILL.md",
+          "role": "skill"
+        },
+        {
+          "path": "skills/engineering/blind-experience-eval/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-experience-eval/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-experience-eval/scripts/experience_probe.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-experience-eval/scripts/experience_probe.py",
+          "role": "script"
+        }
+      ]
+    },
+    {
       "name": "blind-lib-eval",
       "category": "engineering",
       "description": "Adversarially battle-test any standalone library, developer tool, or open-source repository (sync engines, Git/filesystem tools, parsers, build tools, state engines, CLIs with programmatic APIs) using a deterministic repo/packaging/security/cross-OS probe and a panel of blind multi-model red-team agents. Tests sandbox escape & sabotage (path traversal, symlink escape, poisoning, option/shell injection, tampering), real-world edge workflows (intentional forks, concurrency, partial failure, crash recovery, cross-OS traps), and docs/FAQ truth vs reality, then tears down with zero residue. Triggers on \"blind lib eval\", \"blind repo eval\", \"adversarial test library\", \"red team repo\", \"stress test library\", \"auditer la librairie\", \"tester la librairie\".",
@@ -162,6 +221,38 @@
         {
           "path": "skills/engineering/blind-mcp-eval/scripts/mcp_probe.py",
           "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-mcp-eval/scripts/mcp_probe.py",
+          "role": "script"
+        }
+      ]
+    },
+    {
+      "name": "blind-mobile-eval",
+      "category": "engineering",
+      "description": "Battle-test any native iOS/Android or Expo mobile app from a cold fresh install on a real cloud simulator (EAS Simulator + agent-device) with a 5-persona blind mobile panel and zero codebase or `testID` access. Drives every real user journey end-to-end (onboarding, permissions denial, chat/composer/keyboard, media/camera/voice, paywall/IAP, settings/locales, background-resume, chaos multi-tap), captures screenshots + accessibility trees + device logs, aggregates P0/P1/P2 findings and UX scores, tears down cloud billing cleanly, and runs a Round 1 -> Fix -> Round 2 closed loop. Triggers on \"blind mobile eval\", \"blind app eval\", \"test the mobile app blind\", \"audit expo app\", \"crash test ios app\", \"blind simulator eval\", \"tester l'app mobile à l'aveugle\".",
+      "version": "1.0.0",
+      "updated": null,
+      "compatibility": "Works with Expo / React Native / iOS / Android apps via EAS Cloud Simulator + `agent-device` (cloud-first, zero local Xcode/AVD RAM thrash), or opt-in local simulator. Ships a zero-dependency Python 3 harness (`scripts/mobile_harness.py`) for isolated sandboxes, step telemetry, safe billing teardown, and multi-persona scorecards.",
+      "requires": null,
+      "emoji": null,
+      "files": [
+        {
+          "path": "skills/engineering/blind-mobile-eval/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-mobile-eval/SKILL.md",
+          "role": "skill"
+        },
+        {
+          "path": "skills/engineering/blind-mobile-eval/references/drivers.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-mobile-eval/references/drivers.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-mobile-eval/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-mobile-eval/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/blind-mobile-eval/scripts/mobile_harness.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/blind-mobile-eval/scripts/mobile_harness.py",
           "role": "script"
         }
       ]
@@ -421,6 +512,38 @@
         {
           "path": "skills/engineering/og-images/scripts/thumb-sheet.py",
           "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/og-images/scripts/thumb-sheet.py",
+          "role": "script"
+        }
+      ]
+    },
+    {
+      "name": "product-review",
+      "category": "engineering",
+      "description": ">-",
+      "version": "1.1.0",
+      "updated": null,
+      "compatibility": ">-",
+      "requires": null,
+      "emoji": null,
+      "files": [
+        {
+          "path": "skills/engineering/product-review/SKILL.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/product-review/SKILL.md",
+          "role": "skill"
+        },
+        {
+          "path": "skills/engineering/product-review/references/personas.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/product-review/references/personas.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/product-review/references/platforms.md",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/product-review/references/platforms.md",
+          "role": "reference"
+        },
+        {
+          "path": "skills/engineering/product-review/scripts/product_review.py",
+          "url": "https://raw.githubusercontent.com/gwendall/skills/main/skills/engineering/product-review/scripts/product_review.py",
           "role": "script"
         }
       ]
